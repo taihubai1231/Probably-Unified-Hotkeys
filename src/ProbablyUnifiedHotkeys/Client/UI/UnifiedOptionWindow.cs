@@ -262,6 +262,10 @@ namespace ProbablyUnifiedHotkeys
             // 若已完成当前视图层级(menu/meta)的原生按钮主题抓取，立即隐藏根对象完成离线构建，避免每生成一个控件就触发 Canvas/Layout 重算
             bool hasThemeForLayer = UiLayoutAndFontHelper.HasDefaultButtonTheme && string.Equals(UiLayoutAndFontHelper.CapturedThemeLayer, layer, StringComparison.Ordinal);
             GameObject? windowRoot = builder.Handle?.root;
+            if (windowRoot != null && windowRoot.GetComponent<ResponsiveWindowResizeWatcher>() == null)
+            {
+                windowRoot.AddComponent<ResponsiveWindowResizeWatcher>();
+            }
             if (hasThemeForLayer && windowRoot != null && windowRoot.activeSelf)
             {
                 windowRoot.SetActive(false);
@@ -294,15 +298,7 @@ namespace ProbablyUnifiedHotkeys
             {
                 UiSessionState.ScrollRect = windowRoot.GetComponentInChildren<ScrollRect>(true);
             }
-            if (UiSessionState.ScrollRect != null)
-            {
-                UiSessionState.ScrollRect.scrollSensitivity = 60f;
-                if (UiSessionState.ScrollRect.content != null)
-                {
-                    var contentVlg = UiSessionState.ScrollRect.content.GetComponent<VerticalLayoutGroup>();
-                    if (contentVlg != null) contentVlg.childForceExpandWidth = true;
-                }
-            }
+            ConfigureScrollContentPadding(UiSessionState.ScrollRect);
 
             // --- A. 常规完整设置视图容器 ---
             builder.BeginColumn(2f, TextAnchor.UpperLeft);
@@ -1074,15 +1070,35 @@ namespace ProbablyUnifiedHotkeys
             }
         }
 
+        private static void ConfigureScrollContentPadding(ScrollRect? scrollRect)
+        {
+            if (scrollRect == null) return;
+            scrollRect.scrollSensitivity = 60f;
+            if (scrollRect.content != null)
+            {
+                var contentVlg = scrollRect.content.GetComponent<VerticalLayoutGroup>();
+                if (contentVlg != null)
+                {
+                    contentVlg.childForceExpandWidth = true;
+                    var p = contentVlg.padding;
+                    if (p.right < 18)
+                    {
+                        contentVlg.padding = new RectOffset(p.left, 18, p.top, p.bottom);
+                    }
+                }
+            }
+        }
+
         internal static void BuildModHeaderRowWithSort(CustomUIBuilder builder)
         {
             builder.BeginRow(4f, TextAnchor.MiddleLeft);
             UiSessionState.ModHeaderRow = builder.CurrentContainer.gameObject;
+            UiLayoutAndFontHelper.ConfigureStretchRowObject(UiSessionState.ModHeaderRow, 34f);
             builder.AddSpace(6f);
 
             string modHdrText = I18n.Get("创意工坊模组设置与快捷键", "Mod Settings & Hotkeys");
             builder.AddHeader(modHdrText, "header_mod_sections");
-            I18n.ApplyFontIfRuntime(builder.Last?.text, modHdrText);
+            UiLayoutAndFontHelper.ConfigureSingleLineRowLabel(builder.Last, modHdrText, minWidth: 140f, minHeight: 30f);
 
             builder.AddFlexibleSpace();
 
@@ -1203,7 +1219,8 @@ namespace ProbablyUnifiedHotkeys
                 var newBtnEl = builder.Last;
                 if (newBtnEl != null)
                 {
-                    UiLayoutAndFontHelper.StyleActionButton(newBtnEl, 140f, 36f, lrMargin: 8f, tbMargin: 3f, fontScale: 0.85f);
+                    UiLayoutAndFontHelper.SynchronizeActionButtonGroup(
+                        new UiLayoutAndFontHelper.ActionButtonGroupItem(newBtnEl, 140f, 36f, 4f, 4f, btnText));
                     newBtnEl.SetVisible(true);
                     if (newBtnEl.root != null)
                     {
@@ -1317,6 +1334,10 @@ namespace ProbablyUnifiedHotkeys
                     );
 
                     GameObject? windowRoot = builder.Handle?.root;
+                    if (windowRoot != null && windowRoot.GetComponent<ResponsiveWindowResizeWatcher>() == null)
+                    {
+                        windowRoot.AddComponent<ResponsiveWindowResizeWatcher>();
+                    }
                     builder.SetCloseOnEscape(true);
                     builder.OnClose(() =>
                     {
@@ -1343,15 +1364,11 @@ namespace ProbablyUnifiedHotkeys
 
                     builder.BeginScrollFlexible(0f);
                     UiSessionState.ScrollRect = builder.CurrentContainer.GetComponentInParent<ScrollRect>(true);
-                    if (UiSessionState.ScrollRect != null)
+                    if (UiSessionState.ScrollRect == null && windowRoot != null)
                     {
-                        UiSessionState.ScrollRect.scrollSensitivity = 60f;
-                        if (UiSessionState.ScrollRect.content != null)
-                        {
-                            var contentVlg = UiSessionState.ScrollRect.content.GetComponent<VerticalLayoutGroup>();
-                            if (contentVlg != null) contentVlg.childForceExpandWidth = true;
-                        }
+                        UiSessionState.ScrollRect = windowRoot.GetComponentInChildren<ScrollRect>(true);
                     }
+                    ConfigureScrollContentPadding(UiSessionState.ScrollRect);
 
                     builder.BeginColumn(2f, TextAnchor.UpperLeft);
                     UiSessionState.NormalContentRoot = builder.CurrentContainer.gameObject;
@@ -1445,7 +1462,10 @@ namespace ProbablyUnifiedHotkeys
                     var backBtnEl = builder.Last;
                     if (backBtnEl != null)
                     {
-                        UiLayoutAndFontHelper.StyleActionButton(backBtnEl, 140f, 36f, lrMargin: 8f, tbMargin: 3f, fontScale: 0.85f);
+                        UiLayoutAndFontHelper.SynchronizeActionButtonGroup(
+                            new UiLayoutAndFontHelper.ActionButtonGroupItem(
+                                backBtnEl, 140f, 36f, 4f, 4f,
+                                "返回原版设置", "Back to Vanilla"));
                         if (backBtnEl.root != null)
                         {
                             var le = backBtnEl.root.GetComponent<LayoutElement>() ?? backBtnEl.root.AddComponent<LayoutElement>();
@@ -1470,6 +1490,7 @@ namespace ProbablyUnifiedHotkeys
                     UiSessionState.StandaloneModWindow = UiSessionState.CurrentWindow;
                     UnsavedConfirmDialog.HookWindowCloseButton();
                     UiSessionState.CurrentWindowElements = UiSessionState.CustomWindowElementsField?.GetValue(UiSessionState.CurrentWindow) as Dictionary<string, CustomUIElement>;
+                    UiLayoutAndFontHelper.SyncActionButtonsAfterShow();
                     UiSessionState.CaptureOpenBaselineSnapshot();
                     UiSessionState.OpenedFrameCount = Time.frameCount;
                 }
@@ -1477,6 +1498,55 @@ namespace ProbablyUnifiedHotkeys
             finally
             {
                 UiSessionState.IsBuildingOrOpeningUI = false;
+            }
+        }
+    }
+
+    internal sealed class ResponsiveWindowResizeWatcher : MonoBehaviour
+    {
+        private float _lastWidth = -1f;
+        private UiLayoutAndFontHelper.ResponsiveWidthTier _lastTier = UiLayoutAndFontHelper.ResponsiveWidthTier.Standard;
+        private bool _pendingRebuild;
+
+        private void OnRectTransformDimensionsChange()
+        {
+            if (UiSessionState.IsBuildingOrOpeningUI) return;
+            float w = UiLayoutAndFontHelper.GetCurrentContainerWidth();
+            if (w <= 0f) return;
+
+            var tier = UiLayoutAndFontHelper.GetResponsiveWidthTier(w);
+            if (_lastWidth > 0f && tier == _lastTier && Mathf.Abs(w - _lastWidth) <= 8f)
+            {
+                return;
+            }
+            _lastWidth = w;
+            bool tierChanged = tier != _lastTier;
+            _lastTier = tier;
+
+            if (!_pendingRebuild && gameObject.activeInHierarchy)
+            {
+                _pendingRebuild = true;
+                StartCoroutine(ApplyDeferredResizeSync(tierChanged));
+            }
+        }
+
+        private System.Collections.IEnumerator ApplyDeferredResizeSync(bool tierChanged)
+        {
+            yield return null;
+            _pendingRebuild = false;
+            if (UiSessionState.IsBuildingOrOpeningUI || UiSessionState.CurrentWindow == null || !UiSessionState.CurrentWindow.IsAlive)
+            {
+                yield break;
+            }
+            TopSearchAndActionBar.SynchronizeTopActionButtons();
+            if (tierChanged)
+            {
+                CollapsibleCardView.RefreshExpandedGeneralControlWidths();
+                UiLayoutAndFontHelper.WithSuspendedRootLayout(() => { });
+            }
+            else if (UiSessionState.TopRow2Obj != null && UiSessionState.TopRow2Obj.transform is RectTransform row2Rt)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(row2Rt);
             }
         }
     }

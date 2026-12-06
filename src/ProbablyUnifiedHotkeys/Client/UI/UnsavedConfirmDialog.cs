@@ -119,19 +119,6 @@ namespace ProbablyUnifiedHotkeys
                 onSaveAndExit?.Invoke();
             }, "puh_btn_save_exit");
             var btnSaveEl = promptBuilder.Last;
-            if (btnSaveEl != null)
-            {
-                btnSaveEl.SetFixedWidth(118f);
-                btnSaveEl.SetPreferredSize(118f, 36f);
-                btnSaveEl.SetFlexible(0f, 0f);
-                if (btnSaveEl.text != null)
-                {
-                    btnSaveEl.text.alignment = TextAlignmentOptions.Center;
-                    btnSaveEl.text.enableWordWrapping = false;
-                    btnSaveEl.text.overflowMode = TextOverflowModes.Overflow;
-                    I18n.ApplyFontIfRuntime(btnSaveEl.text, btnSaveText);
-                }
-            }
 
             // 按钮 2：放弃修改
             string btnDiscardText = I18n.Get("放弃修改", "Discard");
@@ -141,19 +128,6 @@ namespace ProbablyUnifiedHotkeys
                 onDiscardAndExit?.Invoke();
             }, "puh_btn_discard_exit");
             var btnDiscardEl = promptBuilder.Last;
-            if (btnDiscardEl != null)
-            {
-                btnDiscardEl.SetFixedWidth(108f);
-                btnDiscardEl.SetPreferredSize(108f, 36f);
-                btnDiscardEl.SetFlexible(0f, 0f);
-                if (btnDiscardEl.text != null)
-                {
-                    btnDiscardEl.text.alignment = TextAlignmentOptions.Center;
-                    btnDiscardEl.text.enableWordWrapping = false;
-                    btnDiscardEl.text.overflowMode = TextOverflowModes.Overflow;
-                    I18n.ApplyFontIfRuntime(btnDiscardEl.text, btnDiscardText);
-                }
-            }
 
             // 按钮 3：取消
             string btnCancelText = I18n.Get("取消", "Cancel");
@@ -162,19 +136,12 @@ namespace ProbablyUnifiedHotkeys
                 CloseUnsavedChangesConfirmDialog();
             }, "puh_btn_cancel");
             var btnCancelEl = promptBuilder.Last;
-            if (btnCancelEl != null)
-            {
-                btnCancelEl.SetFixedWidth(96f);
-                btnCancelEl.SetPreferredSize(96f, 36f);
-                btnCancelEl.SetFlexible(0f, 0f);
-                if (btnCancelEl.text != null)
-                {
-                    btnCancelEl.text.alignment = TextAlignmentOptions.Center;
-                    btnCancelEl.text.enableWordWrapping = false;
-                    btnCancelEl.text.overflowMode = TextOverflowModes.Overflow;
-                    I18n.ApplyFontIfRuntime(btnCancelEl.text, btnCancelText);
-                }
-            }
+
+            UiLayoutAndFontHelper.SynchronizeActionButtonGroup(
+                560f,
+                new UiLayoutAndFontHelper.ActionButtonGroupItem(btnSaveEl, 118f, 36f, 4f, 4f, btnSaveText),
+                new UiLayoutAndFontHelper.ActionButtonGroupItem(btnDiscardEl, 104f, 36f, 4f, 4f, btnDiscardText),
+                new UiLayoutAndFontHelper.ActionButtonGroupItem(btnCancelEl, 92f, 36f, 4f, 4f, btnCancelText));
 
             promptBuilder.AddFlexibleSpace();
             promptBuilder.End();

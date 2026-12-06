@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Reflection;
 using HarmonyLib;
 using TMPro;
@@ -28,8 +29,36 @@ namespace ProbablyUnifiedHotkeys
         {
             _fastQuitPrepared = false;
             IdleWarmupRunner.Reset();
+            ModUIPrewarmRunner.Reset();
+            ModUIManagerPerfHelper.UnhookWorkshopDetails();
             ModUIManagerPerfHelper.ResetCaches();
             ConflictScannerPerfHelper.ResetSession();
+        }
+
+        internal static void OnModsPreviewCacheSettingChanged(bool enabled)
+        {
+            if (!enabled)
+            {
+                ModUIPrewarmRunner.Reset();
+                ModUIManagerPerfHelper.UnhookWorkshopDetails();
+                ModUIManagerPerfHelper.ClearPreviewCaches();
+                return;
+            }
+
+            ModUIManagerPerfHelper.EnsureWorkshopDetailsHooked();
+            ModUIManagerPerfHelper.PrewarmWorkshopDetails();
+            try
+            {
+                ModUIManager? mgr = ModUIManager.Instance;
+                if (mgr != null)
+                {
+                    ModUIPrewarmRunner.Attach(mgr);
+                }
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Debug($"[PerformancePatches.OnModsPreviewCacheSettingChanged] Attach warning: {ex.Message}");
+            }
         }
 
         /// <summary>
@@ -378,46 +407,394 @@ namespace ProbablyUnifiedHotkeys
         }
 
         private static readonly FieldInfo? PreviewCacheField = AccessTools.Field(typeof(ModUIManager), "previewCache");
+        private static readonly FieldInfo? LocalPreviewCacheField = AccessTools.Field(typeof(ModUIManager), "localPreviewCache");
+        private static readonly FieldInfo? PreviewDownloadsField = AccessTools.Field(typeof(ModUIManager), "previewDownloads");
+        private static readonly FieldInfo? SelectedModIdField = AccessTools.Field(typeof(ModUIManager), "selectedModID");
         private static readonly Dictionary<string, Sprite> PersistentPreviewCache = new Dictionary<string, Sprite>(StringComparer.Ordinal);
+        private static readonly HashSet<string> _knownNoLocalPreviewIds = new HashSet<string>(StringComparer.Ordinal);
+        private static readonly HashSet<string> _inFlightWorkshopDownloadIds = new HashSet<string>(StringComparer.Ordinal);
         private static readonly Func<ModUIManager, LoadedMod, Sprite?>? GetLocalPreviewFn =
             CreateMethodDelegate<Func<ModUIManager, LoadedMod, Sprite?>>("GetLocalPreview", new Type[] { typeof(LoadedMod) });
-        private static int _warmupModIndex = 0;
+        private static readonly Func<ModUIManager, LoadedMod, string, IEnumerator?>? DownloadPreviewFn =
+            CreateMethodDelegate<Func<ModUIManager, LoadedMod, string, IEnumerator?>>("DownloadPreview", new Type[] { typeof(LoadedMod), typeof(string) });
+        private static int _localWarmupIndex = 0;
+        private static int _workshopDownloadIndex = 0;
+        private static int _activeWorkshopDownloads = 0;
+        private static bool _workshopDetailsHooked = false;
+        private static bool _workshopDetailsRequested = false;
+        private static bool _workshopDetailsPendingRetryReset = false;
         private static ModUIManager? _lastPopulatedManager;
         private static string? _lastPopulatedEnvSignature;
         private static bool _hasCompletedFullPopulate = false;
         private static readonly System.Text.StringBuilder PopulateSigBuilder = new System.Text.StringBuilder(1024);
 
-        internal static bool IsPreviewWarmupComplete(int totalCount) => _warmupModIndex >= totalCount;
-
-        internal static void WarmupNextLocalPreviews(ModUIManager manager, int count = 2)
+        internal static int PersistentPreviewCacheCount => PersistentPreviewCache.Count;
+        internal static int KnownNoLocalPreviewCount => _knownNoLocalPreviewIds.Count;
+        internal static bool HasKnownNoLocalPreview(string modId) => _knownNoLocalPreviewIds.Contains(modId);
+        internal static void MarkKnownNoLocalPreviewForTest(string modId)
         {
-            if (manager == null || GetLocalPreviewFn == null || ModLoader.Mods == null) return;
-            List<LoadedMod> mods = ModLoader.Mods;
-            int processed = 0;
-            while (_warmupModIndex < mods.Count && processed < count)
+            if (!string.IsNullOrEmpty(modId))
             {
-                LoadedMod m = mods[_warmupModIndex++];
-                if (m?.Manifest != null && !string.IsNullOrEmpty(m.Manifest.ID))
+                _knownNoLocalPreviewIds.Add(modId);
+            }
+        }
+
+        internal static void ClearPreviewCaches()
+        {
+            PersistentPreviewCache.Clear();
+            _knownNoLocalPreviewIds.Clear();
+            _inFlightWorkshopDownloadIds.Clear();
+            _localWarmupIndex = 0;
+            _workshopDownloadIndex = 0;
+            _activeWorkshopDownloads = 0;
+            _workshopDetailsRequested = false;
+            _workshopDetailsPendingRetryReset = false;
+        }
+
+        internal static void PruneDestroyedPreviewCaches()
+        {
+            if (PersistentPreviewCache.Count > 0)
+            {
+                List<string>? deadKeys = null;
+                foreach (var kvp in PersistentPreviewCache)
                 {
-                    string id = m.Manifest.ID;
-                    if (!PersistentPreviewCache.ContainsKey(id))
+                    if (kvp.Value == null)
                     {
-                        try
+                        (deadKeys ??= new List<string>()).Add(kvp.Key);
+                    }
+                }
+                if (deadKeys != null)
+                {
+                    for (int i = 0; i < deadKeys.Count; i++)
+                    {
+                        PersistentPreviewCache.Remove(deadKeys[i]);
+                    }
+                }
+            }
+            _inFlightWorkshopDownloadIds.Clear();
+            _localWarmupIndex = 0;
+            _workshopDownloadIndex = 0;
+            _activeWorkshopDownloads = 0;
+            _workshopDetailsRequested = false;
+            _workshopDetailsPendingRetryReset = false;
+        }
+
+        internal static void EnsureWorkshopDetailsHooked()
+        {
+            if (_workshopDetailsHooked) return;
+            try
+            {
+                ModWorkshop.OnDetailsUpdated -= OnWorkshopDetailsUpdated;
+                ModWorkshop.OnDetailsUpdated += OnWorkshopDetailsUpdated;
+                _workshopDetailsHooked = true;
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Debug($"[ModUIManagerPerfHelper.EnsureWorkshopDetailsHooked] warning: {ex.Message}");
+            }
+        }
+
+        internal static void UnhookWorkshopDetails()
+        {
+            if (!_workshopDetailsHooked) return;
+            _workshopDetailsHooked = false;
+            try
+            {
+                ModWorkshop.OnDetailsUpdated -= OnWorkshopDetailsUpdated;
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Debug($"[ModUIManagerPerfHelper.UnhookWorkshopDetails] warning: {ex.Message}");
+            }
+        }
+
+        private static void OnWorkshopDetailsUpdated()
+        {
+            _workshopDetailsPendingRetryReset = true;
+            _workshopDownloadIndex = 0;
+            if (!ModFeatureConfig.EnableModsPreviewCache) return;
+            try
+            {
+                ModUIManager? mgr = ModUIManager.Instance;
+                if (mgr != null)
+                {
+                    ModUIPrewarmRunner.Attach(mgr);
+                }
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Debug($"[ModUIManagerPerfHelper.OnWorkshopDetailsUpdated] warning: {ex.Message}");
+            }
+        }
+
+        internal static void FlushPendingNegativePreviewCache(ModUIManager? manager)
+        {
+            if (!_workshopDetailsPendingRetryReset || manager == null) return;
+            _workshopDetailsPendingRetryReset = false;
+
+            if (!(PreviewCacheField?.GetValue(manager) is Dictionary<string, Sprite> nativeCache) || ModLoader.Mods == null)
+            {
+                return;
+            }
+
+            List<LoadedMod> mods = ModLoader.Mods;
+            for (int i = 0; i < mods.Count; i++)
+            {
+                LoadedMod m = mods[i];
+                if (m?.Manifest == null || m.WorkshopId == 0 || string.IsNullOrEmpty(m.Manifest.ID)) continue;
+                string id = m.Manifest.ID;
+                if (nativeCache.TryGetValue(id, out Sprite? existing) && existing == null)
+                {
+                    try
+                    {
+                        if (ModWorkshop.IsAvailable && ModWorkshop.HasDetails(m.WorkshopId))
                         {
-                            Sprite? local = GetLocalPreviewFn(manager, m);
-                            if (local != null)
-                            {
-                                PersistentPreviewCache[id] = local;
-                            }
+                            nativeCache.Remove(id);
                         }
-                        catch
+                    }
+                    catch
+                    {
+                        // ignore workshop query errors
+                    }
+                }
+            }
+        }
+
+        internal static bool IsAllPreviewWarmupComplete(int totalCount)
+        {
+            return _localWarmupIndex >= totalCount && _workshopDownloadIndex >= totalCount && _activeWorkshopDownloads <= 0;
+        }
+
+        internal static bool HasAnyPendingWorkshopDetails()
+        {
+            if (ModLoader.Mods == null) return false;
+            try
+            {
+                if (!ModWorkshop.IsAvailable) return false;
+                List<LoadedMod> mods = ModLoader.Mods;
+                for (int i = 0; i < mods.Count; i++)
+                {
+                    LoadedMod m = mods[i];
+                    if (m != null && m.WorkshopId > 0 && ModWorkshop.IsDetailsPending(m.WorkshopId))
+                    {
+                        return true;
+                    }
+                }
+            }
+            catch
+            {
+                // ignore
+            }
+            return false;
+        }
+
+        internal static void WarmupNextPreviewsWithBudget(
+            ModUIManager manager,
+            double budgetMs,
+            Action<ModUIManager, string, IEnumerator>? startDownloadCallback = null)
+        {
+            if (manager == null || ModLoader.Mods == null || !ModFeatureConfig.EnableModsPreviewCache) return;
+
+            FlushPendingNegativePreviewCache(manager);
+
+            List<LoadedMod> mods = ModLoader.Mods;
+            long startTicks = Stopwatch.GetTimestamp();
+            double ticksPerMs = Stopwatch.Frequency / 1000.0;
+
+            // Phase A: 本地 preview.png 分帧预算解码（每帧最多 1 次新解码且不超过帧预算）
+            bool decodedLocalThisFrame = false;
+            while (_localWarmupIndex < mods.Count)
+            {
+                if (decodedLocalThisFrame || (Stopwatch.GetTimestamp() - startTicks) / ticksPerMs >= budgetMs)
+                {
+                    return;
+                }
+
+                LoadedMod m = mods[_localWarmupIndex++];
+                if (m?.Manifest == null || string.IsNullOrEmpty(m.Manifest.ID)) continue;
+                string id = m.Manifest.ID;
+                if (string.Equals(id, ModFeatureConfig.ModId, StringComparison.OrdinalIgnoreCase)) continue;
+                if (PersistentPreviewCache.TryGetValue(id, out Sprite? existing) && existing != null) continue;
+                if (_knownNoLocalPreviewIds.Contains(id)) continue;
+
+                Dictionary<string, Sprite>? localCache = LocalPreviewCacheField?.GetValue(manager) as Dictionary<string, Sprite>;
+                if (localCache != null && localCache.TryGetValue(id, out Sprite? cachedLocal) && cachedLocal != null)
+                {
+                    PersistentPreviewCache[id] = cachedLocal;
+                    continue;
+                }
+
+                if (GetLocalPreviewFn != null)
+                {
+                    try
+                    {
+                        Sprite? local = GetLocalPreviewFn(manager, m);
+                        if (local != null)
                         {
-                            // ignore preview warmup errors
+                            PersistentPreviewCache[id] = local;
+                            decodedLocalThisFrame = true;
+                        }
+                        else
+                        {
+                            _knownNoLocalPreviewIds.Add(id);
+                        }
+                    }
+                    catch
+                    {
+                        _knownNoLocalPreviewIds.Add(id);
+                    }
+                }
+            }
+
+            // Phase B: 工坊云端封面限流后台预下载（并发 <= 2，由激活态宿主自身调用 StartCoroutine 执行原生 DownloadPreview）
+            if (DownloadPreviewFn == null || startDownloadCallback == null)
+            {
+                _workshopDownloadIndex = mods.Count;
+                return;
+            }
+
+            try
+            {
+                if (!ModWorkshop.IsAvailable)
+                {
+                    _workshopDownloadIndex = mods.Count;
+                    return;
+                }
+            }
+            catch
+            {
+                _workshopDownloadIndex = mods.Count;
+                return;
+            }
+
+            Dictionary<string, Sprite>? nativeCache = PreviewCacheField?.GetValue(manager) as Dictionary<string, Sprite>;
+            HashSet<string>? nativeDownloads = PreviewDownloadsField?.GetValue(manager) as HashSet<string>;
+
+            while (_workshopDownloadIndex < mods.Count)
+            {
+                int nativeInFlight = nativeDownloads != null ? nativeDownloads.Count : 0;
+                if (_activeWorkshopDownloads >= 2 || (_activeWorkshopDownloads + nativeInFlight) >= 3)
+                {
+                    return;
+                }
+                if ((Stopwatch.GetTimestamp() - startTicks) / ticksPerMs >= budgetMs)
+                {
+                    return;
+                }
+
+                LoadedMod m = mods[_workshopDownloadIndex++];
+                if (m?.Manifest == null || m.WorkshopId == 0 || string.IsNullOrEmpty(m.Manifest.ID)) continue;
+                string id = m.Manifest.ID;
+                if (string.Equals(id, ModFeatureConfig.ModId, StringComparison.OrdinalIgnoreCase)) continue;
+                if (PersistentPreviewCache.TryGetValue(id, out Sprite? cached) && cached != null) continue;
+                if (nativeCache != null && nativeCache.TryGetValue(id, out Sprite? nc) && nc != null)
+                {
+                    PersistentPreviewCache[id] = nc;
+                    continue;
+                }
+                if (_inFlightWorkshopDownloadIds.Contains(id)) continue;
+                if (nativeDownloads != null && nativeDownloads.Contains(id)) continue;
+
+                try
+                {
+                    if (ModWorkshop.TryGetPreviewUrl(m.WorkshopId, out string url) && !string.IsNullOrEmpty(url))
+                    {
+                        IEnumerator? enumerator = DownloadPreviewFn(manager, m, url);
+                        if (enumerator != null)
+                        {
+                            startDownloadCallback(manager, id, enumerator);
                         }
                     }
                 }
-                processed++;
+                catch (Exception ex)
+                {
+                    ModLogger.Debug($"[ModUIManagerPerfHelper] Prewarm DownloadPreview failed for {id}: {ex.Message}");
+                }
             }
+        }
+
+        internal static void ClearInFlightNativeDownloads(ModUIManager? manager)
+        {
+            if (manager == null || _inFlightWorkshopDownloadIds.Count == 0) return;
+            if (PreviewDownloadsField?.GetValue(manager) is HashSet<string> nativeDownloads)
+            {
+                foreach (string id in _inFlightWorkshopDownloadIds)
+                {
+                    nativeDownloads.Remove(id);
+                }
+            }
+            _inFlightWorkshopDownloadIds.Clear();
+            _activeWorkshopDownloads = 0;
+        }
+
+        internal static IEnumerator RunWrappedDownloadPreview(ModUIManager manager, string id, IEnumerator inner)
+        {
+            _activeWorkshopDownloads++;
+            _inFlightWorkshopDownloadIds.Add(id);
+            (PreviewDownloadsField?.GetValue(manager) as HashSet<string>)?.Add(id);
+            try
+            {
+                while (true)
+                {
+                    bool moved;
+                    object? current;
+                    try
+                    {
+                        moved = inner.MoveNext();
+                        current = moved ? inner.Current : null;
+                    }
+                    catch (Exception ex)
+                    {
+                        ModLogger.Debug($"[ModUIManagerPerfHelper] DownloadPreview coroutine exception for {id}: {ex.Message}");
+                        yield break;
+                    }
+
+                    if (!moved) break;
+                    yield return current;
+                }
+            }
+            finally
+            {
+                _activeWorkshopDownloads = Math.Max(0, _activeWorkshopDownloads - 1);
+                _inFlightWorkshopDownloadIds.Remove(id);
+                if (manager != null)
+                {
+                    (PreviewDownloadsField?.GetValue(manager) as HashSet<string>)?.Remove(id);
+                    SyncSingleModPreviewFromNativeCache(manager, id);
+                }
+            }
+        }
+
+        internal static void SyncSingleModPreviewFromNativeCache(ModUIManager manager, string id)
+        {
+            if (manager == null || string.IsNullOrEmpty(id) || string.Equals(id, ModFeatureConfig.ModId, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+            if (PreviewCacheField?.GetValue(manager) is Dictionary<string, Sprite> nativeCache &&
+                nativeCache.TryGetValue(id, out Sprite? sprite) && sprite != null)
+            {
+                PersistentPreviewCache[id] = sprite;
+            }
+        }
+
+        internal static bool HasCachedPreviewSprite(ModUIManager? manager, LoadedMod? mod)
+        {
+            if (mod?.Manifest == null || string.IsNullOrEmpty(mod.Manifest.ID)) return false;
+            string id = mod.Manifest.ID;
+            if (PersistentPreviewCache.TryGetValue(id, out Sprite? pc) && pc != null) return true;
+            if (manager != null)
+            {
+                if (PreviewCacheField?.GetValue(manager) is Dictionary<string, Sprite> nc && nc.TryGetValue(id, out Sprite? nSprite) && nSprite != null)
+                {
+                    return true;
+                }
+                if (LocalPreviewCacheField?.GetValue(manager) is Dictionary<string, Sprite> lc && lc.TryGetValue(id, out Sprite? lSprite) && lSprite != null)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         internal static bool TryGetFastPreview(ModUIManager manager, LoadedMod? mod, out Sprite? sprite)
@@ -426,35 +803,39 @@ namespace ProbablyUnifiedHotkeys
             if (mod?.Manifest == null || string.IsNullOrEmpty(mod.Manifest.ID)) return false;
             string id = mod.Manifest.ID;
 
+            FlushPendingNegativePreviewCache(manager);
+
             // 1. 优先从跨场景/会话全局持久缓存中命中（0ms 内存秒出）
-            if (PersistentPreviewCache.TryGetValue(id, out Sprite? cached) && cached != null)
+            if (PersistentPreviewCache.TryGetValue(id, out Sprite? cached))
             {
-                sprite = cached;
+                if (cached != null)
+                {
+                    sprite = cached;
+                    return true;
+                }
+                PersistentPreviewCache.Remove(id);
+            }
+
+            // 2. 查原生 ModUIManager.previewCache 字典（绝不无脑清除 null 负缓存）
+            Dictionary<string, Sprite>? nativeCache = PreviewCacheField?.GetValue(manager) as Dictionary<string, Sprite>;
+            if (nativeCache != null && nativeCache.TryGetValue(id, out Sprite? nativeCached) && nativeCached != null)
+            {
+                PersistentPreviewCache[id] = nativeCached;
+                sprite = nativeCached;
                 return true;
             }
 
-            // 2. 查原生 ModUIManager.previewCache 字典；若存的是 null 占位，先移除该占位允许原版重试
-            Dictionary<string, Sprite>? nativeCache = PreviewCacheField?.GetValue(manager) as Dictionary<string, Sprite>;
-            if (nativeCache != null)
+            // 3. 查原生 ModUIManager.localPreviewCache 字典（零磁盘 I/O 秒出本地垫片）
+            Dictionary<string, Sprite>? localCache = LocalPreviewCacheField?.GetValue(manager) as Dictionary<string, Sprite>;
+            if (localCache != null && localCache.TryGetValue(id, out Sprite? localCached) && localCached != null)
             {
-                if (nativeCache.TryGetValue(id, out Sprite? nativeCached))
-                {
-                    if (nativeCached != null)
-                    {
-                        PersistentPreviewCache[id] = nativeCached;
-                        sprite = nativeCached;
-                        return true;
-                    }
-                    else
-                    {
-                        // 原版之前写入了 null 占位，移除它以允许原版 GetPreview 再次向 Steam 尝试拉取
-                        nativeCache.Remove(id);
-                    }
-                }
+                PersistentPreviewCache[id] = localCached;
+                sprite = localCached;
+                return true;
             }
 
-            // 3. 极速从本地 Mod 目录 preview.png 载入（零网络请求、零挂起，1-2ms 快速解码）
-            if (GetLocalPreviewFn != null)
+            // 4. 若尚未记录为“无本地图”，调用一次 GetLocalPreview 探测本地 preview.png
+            if (GetLocalPreviewFn != null && !_knownNoLocalPreviewIds.Contains(id))
             {
                 try
                 {
@@ -462,16 +843,14 @@ namespace ProbablyUnifiedHotkeys
                     if (local != null)
                     {
                         PersistentPreviewCache[id] = local;
-                        if (nativeCache != null)
-                        {
-                            nativeCache[id] = local;
-                        }
                         sprite = local;
                         return true;
                     }
+                    _knownNoLocalPreviewIds.Add(id);
                 }
                 catch (Exception ex)
                 {
+                    _knownNoLocalPreviewIds.Add(id);
                     ModLogger.Debug($"[ModUIManagerPerfHelper] GetLocalPreview failed for {id}: {ex.Message}");
                 }
             }
@@ -481,19 +860,26 @@ namespace ProbablyUnifiedHotkeys
 
         internal static void PrewarmWorkshopDetails()
         {
+            if (_workshopDetailsRequested) return;
             try
             {
+                EnsureWorkshopDetailsHooked();
                 if (ModWorkshop.IsAvailable && ModLoader.Mods != null)
                 {
                     var idsToRequest = new List<ulong>();
                     for (int i = 0; i < ModLoader.Mods.Count; i++)
                     {
                         var m = ModLoader.Mods[i];
-                        if (m != null && m.WorkshopId > 0 && !PersistentPreviewCache.ContainsKey(m.Manifest?.ID ?? string.Empty))
+                        if (m != null && m.WorkshopId > 0)
                         {
-                            idsToRequest.Add(m.WorkshopId);
+                            string id = m.Manifest?.ID ?? string.Empty;
+                            if (!PersistentPreviewCache.TryGetValue(id, out Sprite? s) || s == null)
+                            {
+                                idsToRequest.Add(m.WorkshopId);
+                            }
                         }
                     }
+                    _workshopDetailsRequested = true;
                     if (idsToRequest.Count > 0)
                     {
                         ModWorkshop.RequestDetails(idsToRequest);
@@ -530,20 +916,22 @@ namespace ProbablyUnifiedHotkeys
 
             if (!string.IsNullOrEmpty(id) && !string.Equals(id, ModFeatureConfig.ModId, StringComparison.OrdinalIgnoreCase))
             {
-                if (PreviewCacheField?.GetValue(manager) is Dictionary<string, Sprite> cache &&
-                    cache.TryGetValue(id!, out Sprite? sprite) && sprite != null)
+                string? selectedId = SelectedModIdField?.GetValue(manager) as string;
+                bool matchesSelection = SelectedModIdField == null || string.Equals(selectedId, id, StringComparison.Ordinal);
+                if (matchesSelection)
                 {
-                    PersistentPreviewCache[id!] = sprite;
-                    return;
-                }
-
-                CustomUIWindow? handle = GetHandle(manager);
-                CustomUIElement? previewElem = handle?.Get("preview");
-                Sprite? elemSprite = previewElem?.image?.sprite;
-                if (elemSprite != null)
-                {
-                    PersistentPreviewCache[id!] = elemSprite;
-                    return;
+                    if (PreviewCacheField?.GetValue(manager) is Dictionary<string, Sprite> cache &&
+                        cache.TryGetValue(id!, out Sprite? sprite) && sprite != null)
+                    {
+                        PersistentPreviewCache[id!] = sprite;
+                        return;
+                    }
+                    if (LocalPreviewCacheField?.GetValue(manager) is Dictionary<string, Sprite> localCache &&
+                        localCache.TryGetValue(id!, out Sprite? localSprite) && localSprite != null)
+                    {
+                        PersistentPreviewCache[id!] = localSprite;
+                        return;
+                    }
                 }
             }
 
@@ -554,7 +942,7 @@ namespace ProbablyUnifiedHotkeys
                     if (!string.IsNullOrEmpty(kvp.Key) && kvp.Value != null &&
                         !string.Equals(kvp.Key, ModFeatureConfig.ModId, StringComparison.OrdinalIgnoreCase))
                     {
-                        if (!PersistentPreviewCache.ContainsKey(kvp.Key))
+                        if (!PersistentPreviewCache.TryGetValue(kvp.Key, out Sprite? cur) || cur == null)
                         {
                             PersistentPreviewCache[kvp.Key] = kvp.Value;
                         }
@@ -812,7 +1200,14 @@ namespace ProbablyUnifiedHotkeys
             _lastPopulatedManager = null;
             _lastPopulatedEnvSignature = null;
             _hasCompletedFullPopulate = false;
-            _warmupModIndex = 0;
+            if (ModFeatureConfig.EnableModsPreviewCache)
+            {
+                PruneDestroyedPreviewCaches();
+            }
+            else
+            {
+                ClearPreviewCaches();
+            }
         }
 
         internal static void MarkNotEmpty(ModUIManager manager)
@@ -1419,7 +1814,7 @@ namespace ProbablyUnifiedHotkeys
     {
         public static void Postfix(ModUIManager __instance)
         {
-            if (!ModFeatureConfig.EnableIdleWarmup || __instance == null) return;
+            if ((!ModFeatureConfig.EnableIdleWarmup && !ModFeatureConfig.EnableModsPreviewCache) || __instance == null) return;
             try
             {
                 // 统一交由 ModUIPrewarmRunner 延后至主菜单渲染完毕后的空闲帧分步执行，杜绝 Awake 首帧卡顿
@@ -1434,44 +1829,81 @@ namespace ProbablyUnifiedHotkeys
 
     internal sealed class ModUIPrewarmRunner : MonoBehaviour
     {
+        private const float MaxDetailsWaitSeconds = 15f;
+        private static ModUIPrewarmRunner? _instance;
         private ModUIManager? _manager;
         private int _framesWaited = 0;
-        private bool _prewarmed = false;
+        private float _detailsWaitStartTime = -1f;
+        private bool _prewarmedPanel = false;
+        private bool _detailsRequested = false;
 
         internal static void Attach(ModUIManager manager)
         {
-            if (manager == null || manager.gameObject == null) return;
-            var runner = manager.gameObject.GetComponent<ModUIPrewarmRunner>();
-            if (runner == null)
+            if (manager == null) return;
+            bool created = _instance == null;
+            if (created)
             {
-                runner = manager.gameObject.AddComponent<ModUIPrewarmRunner>();
+                var go = new GameObject("PUH_PreviewPrewarm");
+                DontDestroyOnLoad(go);
+                _instance = go.AddComponent<ModUIPrewarmRunner>();
             }
-            runner._manager = manager;
-            runner._framesWaited = 0;
-            runner._prewarmed = false;
+            bool isNewManager = created || !ReferenceEquals(_instance!._manager, manager);
+            _instance!._manager = manager;
+            _instance._detailsWaitStartTime = -1f;
+            if (isNewManager)
+            {
+                _instance._framesWaited = 0;
+                _instance._prewarmedPanel = false;
+                _instance._detailsRequested = false;
+            }
+        }
+
+        internal static void Reset()
+        {
+            if (!ReferenceEquals(_instance, null) && _instance != null)
+            {
+                ModUIManagerPerfHelper.ClearInFlightNativeDownloads(_instance._manager);
+                _instance.StopAllCoroutines();
+                Destroy(_instance.gameObject);
+                _instance = null;
+            }
         }
 
         private void Update()
         {
-            _framesWaited++;
             // 闲置等待：让出主菜单前 5 帧，让场景和首屏 UI 丝滑呈现
             if (_framesWaited < 5)
             {
+                _framesWaited++;
                 return;
             }
 
-            if (_manager == null || _manager.panel == null || _manager.content == null || CustomUIManager.Instance == null)
+            if (_manager == null)
             {
-                if (_framesWaited > 60 || (_manager != null && _manager.panel != null && _manager.panel.activeSelf))
+                ModUIManager? fallbackMgr = ModUIManager.Instance;
+                if (fallbackMgr != null)
                 {
-                    Destroy(this);
+                    _manager = fallbackMgr;
+                    _prewarmedPanel = false;
+                    _detailsRequested = false;
+                    _detailsWaitStartTime = -1f;
                 }
-                return;
+                else
+                {
+                    if (_framesWaited > 60)
+                    {
+                        DestroySelf();
+                    }
+                    _framesWaited++;
+                    return;
+                }
             }
 
-            if (!_prewarmed)
+            if (ModFeatureConfig.EnableIdleWarmup && !_prewarmedPanel &&
+                _manager.panel != null && !_manager.panel.activeSelf &&
+                _manager.content != null && CustomUIManager.Instance != null)
             {
-                _prewarmed = true;
+                _prewarmedPanel = true;
                 try
                 {
                     ModUIManagerPerfHelper.PrewarmPanelInstance(_manager);
@@ -1483,23 +1915,69 @@ namespace ProbablyUnifiedHotkeys
                 return;
             }
 
-            // 预建 UI 骨架后，每空闲帧轻量解码 2 个未缓存模组的本地封面进 PersistentPreviewCache
+            if (!ModFeatureConfig.EnableModsPreviewCache)
+            {
+                if (!ModFeatureConfig.EnableIdleWarmup || _prewarmedPanel || (_manager.panel != null && _manager.panel.activeSelf))
+                {
+                    DestroySelf();
+                }
+                return;
+            }
+
+            if (!_detailsRequested)
+            {
+                _detailsRequested = true;
+                ModUIManagerPerfHelper.EnsureWorkshopDetailsHooked();
+                ModUIManagerPerfHelper.PrewarmWorkshopDetails();
+            }
+
+            bool panelActive = _manager.panel != null && _manager.panel.activeSelf;
+            double budgetMs = panelActive ? 1.0 : 2.0;
+
             try
             {
-                if (ModFeatureConfig.EnableModsPreviewCache)
-                {
-                    ModUIManagerPerfHelper.WarmupNextLocalPreviews(_manager, 2);
-                }
+                ModUIManagerPerfHelper.WarmupNextPreviewsWithBudget(_manager, budgetMs, StartDownloadCoroutineSelf);
             }
             catch
             {
                 // ignore preview warmup errors
             }
 
-            if (ModLoader.Mods == null || ModUIManagerPerfHelper.IsPreviewWarmupComplete(ModLoader.Mods.Count))
+            int totalCount = ModLoader.Mods != null ? ModLoader.Mods.Count : 0;
+            if (ModUIManagerPerfHelper.IsAllPreviewWarmupComplete(totalCount))
             {
-                Destroy(this);
+                if (ModUIManagerPerfHelper.HasAnyPendingWorkshopDetails())
+                {
+                    if (_detailsWaitStartTime < 0f)
+                    {
+                        _detailsWaitStartTime = Time.unscaledTime;
+                    }
+                    if (Time.unscaledTime - _detailsWaitStartTime < MaxDetailsWaitSeconds)
+                    {
+                        return;
+                    }
+                }
+                DestroySelf();
             }
+            else
+            {
+                _detailsWaitStartTime = -1f;
+            }
+        }
+
+        private void StartDownloadCoroutineSelf(ModUIManager manager, string id, IEnumerator enumerator)
+        {
+            StartCoroutine(ModUIManagerPerfHelper.RunWrappedDownloadPreview(manager, id, enumerator));
+        }
+
+        private void DestroySelf()
+        {
+            ModUIManagerPerfHelper.ClearInFlightNativeDownloads(_manager);
+            if (_instance == this)
+            {
+                _instance = null;
+            }
+            Destroy(gameObject);
         }
     }
 
@@ -1508,11 +1986,11 @@ namespace ProbablyUnifiedHotkeys
     {
         public static void Postfix()
         {
-            if (!ModFeatureConfig.EnableIdleWarmup) return;
+            if (!ModFeatureConfig.EnableIdleWarmup && !ModFeatureConfig.EnableModsPreviewCache) return;
             try
             {
                 ModUIManager? mgr = ModUIManager.Instance;
-                if (mgr != null && mgr.panel != null && !mgr.panel.activeSelf && mgr.content != null)
+                if (mgr != null && mgr.panel != null && mgr.content != null)
                 {
                     ModUIPrewarmRunner.Attach(mgr);
                 }
@@ -1598,7 +2076,6 @@ namespace ProbablyUnifiedHotkeys
             {
                 ModUIManagerPerfHelper.EnsurePreviewCached(__instance, mod);
             }
-            ModUIManagerPerfHelper.LockDetailButtonSizes(__instance);
 
             CustomUIWindow? handle = ModUIManagerPerfHelper.GetHandle(__instance);
             CustomUIElement? previewPanel = handle?.Get("preview_panel");
@@ -1622,10 +2099,9 @@ namespace ProbablyUnifiedHotkeys
                 ModUIManagerPerfHelper.LockDetailButtonSizes(__instance);
                 return false; // 跳过原版 ApplyPreview，保持 preview_panel 隐藏且按钮零变形
             }
-            else
+            else if (ModFeatureConfig.EnableModsPreviewCache && !ModUIManagerPerfHelper.HasCachedPreviewSprite(__instance, mod))
             {
-                // 重要防串图：在加载/显示新模组封面之前，先清空旧模组残留在 preview 控件上的 Sprite！
-                // 严禁在此处无脑 SetVisible(true)！应由后续原版 ApplyPreview 根据 GetPreview 结果自主决定显隐！
+                // 仅在目标模组尚无可用缓存图时清空上一模组残留封面防串图；已有缓存图则直接平滑切换，杜绝闪白
                 if (previewElem != null)
                 {
                     previewElem.SetSprite((Sprite?)null);
@@ -1656,8 +2132,10 @@ namespace ProbablyUnifiedHotkeys
 
         public static void Postfix(ModUIManager __instance, LoadedMod? mod)
         {
-            if (!ModFeatureConfig.EnableModsRowPool && (mod?.Manifest == null || !string.Equals(mod.Manifest.ID, ModFeatureConfig.ModId, StringComparison.Ordinal))) return;
-            ModUIManagerPerfHelper.RecordEmptyShowMod(__instance, mod);
+            if (ModFeatureConfig.EnableModsRowPool)
+            {
+                ModUIManagerPerfHelper.RecordEmptyShowMod(__instance, mod);
+            }
 
             if (ModFeatureConfig.HideOwnCoverInModsPanel && mod?.Manifest != null && string.Equals(mod.Manifest.ID, ModFeatureConfig.ModId, StringComparison.Ordinal))
             {

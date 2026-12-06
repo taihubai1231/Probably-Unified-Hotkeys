@@ -85,7 +85,6 @@ namespace ProbablyUnifiedHotkeys
                     if (showExpandBtn)
                     {
                         TopSearchAndActionBar.RefreshExpandAllButtonState();
-                        UiLayoutAndFontHelper.SyncCompactActionButton(UiSessionState.ExpandToggleBtn);
                     }
                 }
 
@@ -144,7 +143,7 @@ namespace ProbablyUnifiedHotkeys
 
             if (UiSessionState.IsDiagnosticViewActive)
             {
-                UiLayoutAndFontHelper.SetButtonTextFast(UiSessionState.DiagnosticToggleBtn, I18n.Get("返回完整设置", "Back to Settings"));
+                UiLayoutAndFontHelper.SetActionButtonText(UiSessionState.DiagnosticToggleBtn, I18n.Get("返回完整设置", "Back to Settings"));
                 UiLayoutAndFontHelper.ApplyButtonTextTheme(UiSessionState.DiagnosticToggleBtn, Color.white, useDefaultTheme: true);
             }
             else
@@ -153,7 +152,7 @@ namespace ProbablyUnifiedHotkeys
                 string text = attentionCount > 0
                     ? I18n.Format("模组排查 ({0})", "Diagnostics ({0})", attentionCount)
                     : I18n.Get("模组排查", "Diagnostics");
-                UiLayoutAndFontHelper.SetButtonTextFast(UiSessionState.DiagnosticToggleBtn, text);
+                UiLayoutAndFontHelper.SetActionButtonText(UiSessionState.DiagnosticToggleBtn, text);
                 UiLayoutAndFontHelper.ApplyButtonTextTheme(UiSessionState.DiagnosticToggleBtn, Color.white, useDefaultTheme: true);
             }
         }
@@ -266,8 +265,8 @@ namespace ProbablyUnifiedHotkeys
             }
             UiLayoutAndFontHelper.AddFixedHorizontalSpace(builder, 10f);
 
-            string titleText = I18n.Get("<b><size=15>模组排查概况</size></b>", "<b><size=15>Diagnostics Overview</size></b>");
-            string statsText = report.AttentionModCount > 0
+            string titleText = I18n.Get("<b><size=118%>模组排查概况</size></b>", "<b><size=118%>Diagnostics Overview</size></b>");
+            string statsBody = report.AttentionModCount > 0
                 ? I18n.Format(
                     "  <color=#99a3b0>共 {0} 模组</color>  <color=#ffd27d><b>· {1} 待排查</b></color>",
                     "  <color=#99a3b0>{0} mods</color>  <color=#ffd27d><b>· {1} review</b></color>",
@@ -279,11 +278,13 @@ namespace ProbablyUnifiedHotkeys
 
             if (ModFeatureConfig.EnableDllProbe && report.ProbedHotkeysCount > 0)
             {
-                statsText += I18n.Format(
+                statsBody += I18n.Format(
                     "  <color=#d8b4fe><b>· {0} 探测键</b></color>",
                     "  <color=#d8b4fe><b>· {0} probed</b></color>",
                     report.ProbedHotkeysCount);
             }
+
+            string statsText = $"<size=90%>{statsBody}</size>";
 
             string summaryLine = titleText + statsText;
             builder.AddLabel(summaryLine, "label_diagnostic_summary");
@@ -296,7 +297,7 @@ namespace ProbablyUnifiedHotkeys
                     var le = summaryEl.root.GetComponent<LayoutElement>() ?? summaryEl.root.AddComponent<LayoutElement>();
                     le.minWidth = 240f;
                     le.preferredWidth = -1f;
-                    le.preferredHeight = 34f;
+                    le.preferredHeight = 36f;
                     le.flexibleWidth = 1f;
                     le.flexibleHeight = 0f;
                 }
@@ -308,25 +309,33 @@ namespace ProbablyUnifiedHotkeys
                 }
             }
 
-            UiLayoutAndFontHelper.AddFixedHorizontalSpace(builder, 12f);
+            UiLayoutAndFontHelper.AddFixedHorizontalSpace(builder, 8f);
 
-            builder.AddButton(I18n.Get("复制排查汇总", "Copy Summary"), CopyFullDiagnosticSummary, null);
-            UiLayoutAndFontHelper.StyleActionButton(builder.Last, 112f, 34f, lrMargin: 6f, tbMargin: 2f, fontScale: 0.80f);
-            UiLayoutAndFontHelper.ApplyButtonTextTheme(builder.Last, Color.white, useDefaultTheme: true);
+            string copySummaryText = I18n.Get("复制排查汇总", "Copy Summary");
+            builder.AddButton(copySummaryText, CopyFullDiagnosticSummary, null);
+            var copySummaryBtn = builder.Last;
+            UiLayoutAndFontHelper.ApplyButtonTextTheme(copySummaryBtn, Color.white, useDefaultTheme: true);
 
-            builder.AddButton(I18n.Get("强制全部重扫", "Rescan All"), () =>
+            string rescanAllText = I18n.Get("强制全部重扫", "Rescan All");
+            builder.AddButton(rescanAllText, () =>
             {
                 PerformFullRescanAndRefreshInPlace(
                     forceInvalidateCache: true,
                     targetModId: null,
                     statusMessage: null);
             }, null);
-            UiLayoutAndFontHelper.StyleActionButton(builder.Last, 112f, 34f, lrMargin: 6f, tbMargin: 2f, fontScale: 0.80f);
-            UiLayoutAndFontHelper.ApplyButtonTextTheme(builder.Last, Color.white, useDefaultTheme: true);
+            var rescanAllBtn = builder.Last;
+            UiLayoutAndFontHelper.ApplyButtonTextTheme(rescanAllBtn, Color.white, useDefaultTheme: true);
 
-            builder.AddButton(I18n.Get("返回设置", "Back"), ToggleDiagnosticMode, null);
-            UiLayoutAndFontHelper.StyleActionButton(builder.Last, 84f, 34f, lrMargin: 6f, tbMargin: 2f, fontScale: 0.80f);
-            UiLayoutAndFontHelper.ApplyButtonTextTheme(builder.Last, Color.white, useDefaultTheme: true);
+            string backBtnText = I18n.Get("返回设置", "Back");
+            builder.AddButton(backBtnText, ToggleDiagnosticMode, null);
+            var backBtn = builder.Last;
+            UiLayoutAndFontHelper.ApplyButtonTextTheme(backBtn, Color.white, useDefaultTheme: true);
+
+            UiLayoutAndFontHelper.SynchronizeActionButtonGroup(
+                new UiLayoutAndFontHelper.ActionButtonGroupItem(copySummaryBtn, 120f, 34f, 4f, 4f, copySummaryText),
+                new UiLayoutAndFontHelper.ActionButtonGroupItem(rescanAllBtn, 120f, 34f, 4f, 4f, rescanAllText),
+                new UiLayoutAndFontHelper.ActionButtonGroupItem(backBtn, 88f, 34f, 4f, 4f, backBtnText));
 
             UiLayoutAndFontHelper.AddFixedHorizontalSpace(builder, 10f);
             builder.End();
@@ -747,63 +756,104 @@ namespace ProbablyUnifiedHotkeys
             builder.AddLabel(modTitleText, null);
             UiLayoutAndFontHelper.ConfigureWrappedDiagnosticLabel(builder.Last, modTitleText);
 
-            if (item.CandidateEntries.Count > 0 || item.ProbedHotkeys.Count > 0)
+            var cardRowButtons = new List<UiLayoutAndFontHelper.ActionButtonGroupItem>(4);
+
+            if (item.CandidateEntries.Count > 0 || (ModFeatureConfig.EnableDllProbe && item.ProbedHotkeys.Count > 0))
             {
-                string inspectText = item.CandidateEntries.Count > 0
-                    ? I18n.Get("查看原始项", "Inspect Raw")
-                    : I18n.Get("查看探测项", "Inspect Probed");
-                builder.AddButton(isExpanded ? I18n.Get("收起明细", "Hide Raw") : inspectText, () =>
+                string inspectRawText = I18n.Get("查看原始项", "Inspect Raw");
+                string inspectProbedText = ModFeatureConfig.EnableDllProbe
+                    ? I18n.Get("查看探测项", "Inspect Probed")
+                    : inspectRawText;
+                string hideRawText = I18n.Get("收起明细", "Hide Raw");
+                string inspectText = item.CandidateEntries.Count > 0 ? inspectRawText : inspectProbedText;
+                CustomUIElement? inspectBtn = null;
+                builder.AddButton(isExpanded ? hideRawText : inspectText, () =>
                 {
+                    bool nextExpanded;
                     if (UiSessionState.ExpandedDiagnosticModIds.Contains(item.ModId))
                     {
                         UiSessionState.ExpandedDiagnosticModIds.Remove(item.ModId);
+                        nextExpanded = false;
                     }
                     else
                     {
                         UiSessionState.ExpandedDiagnosticModIds.Add(item.ModId);
+                        nextExpanded = true;
                     }
+                    UiLayoutAndFontHelper.SetActionButtonText(inspectBtn, nextExpanded ? hideRawText : inspectText);
                     UiSessionState.DiagnosticViewDirty = true;
                     RebuildDiagnosticView();
                 }, null);
-                UiLayoutAndFontHelper.StyleActionButton(builder.Last, 114f, 34f, lrMargin: 6f, tbMargin: 2f, fontScale: 0.82f);
-                UiLayoutAndFontHelper.ApplyButtonTextTheme(builder.Last, Color.white, useDefaultTheme: true);
+                inspectBtn = builder.Last;
+                UiLayoutAndFontHelper.ApplyButtonTextTheme(inspectBtn, Color.white, useDefaultTheme: true);
+                var inspectCandidates = ModFeatureConfig.EnableDllProbe
+                    ? new[] { inspectRawText, inspectProbedText, hideRawText }
+                    : new[] { inspectRawText, hideRawText };
+                cardRowButtons.Add(new UiLayoutAndFontHelper.ActionButtonGroupItem(
+                    inspectBtn,
+                    114f,
+                    34f,
+                    4f,
+                    4f,
+                    inspectCandidates));
             }
 
             if (item.ManagedHotkeyCount > 0 || item.ManagedGeneralCount > 0 || item.ProbedHotkeys.Count > 0)
             {
+                string viewKeysText = I18n.Get("前去查看", "View Keys");
+                string viewSettingsText = I18n.Get("查看设置", "View");
+                string rebindText = I18n.Get("前去改键", "Rebind");
                 string jumpText = (item.ManagedHotkeyCount > 0 || item.ProbedHotkeys.Count > 0)
-                    ? I18n.Get("前去查看", "View Keys")
-                    : I18n.Get("查看设置", "View");
+                    ? viewKeysText
+                    : viewSettingsText;
                 if (item.ManagedHotkeyCount > 0)
                 {
-                    jumpText = I18n.Get("前去改键", "Rebind");
+                    jumpText = rebindText;
                 }
                 builder.AddButton(jumpText, () =>
                 {
                     JumpToModInNormalView(item.ModId, null);
                 }, null);
-                UiLayoutAndFontHelper.StyleActionButton(builder.Last, 98f, 34f, lrMargin: 6f, tbMargin: 2f, fontScale: 0.82f);
-                UiLayoutAndFontHelper.ApplyButtonTextTheme(builder.Last, Color.white, useDefaultTheme: true);
+                var jumpBtn = builder.Last;
+                UiLayoutAndFontHelper.ApplyButtonTextTheme(jumpBtn, Color.white, useDefaultTheme: true);
+                cardRowButtons.Add(new UiLayoutAndFontHelper.ActionButtonGroupItem(
+                    jumpBtn,
+                    92f,
+                    34f,
+                    4f,
+                    4f,
+                    rebindText,
+                    viewKeysText,
+                    viewSettingsText));
             }
 
             if (item.Status == ModDiagnosticStatus.UnmanagedCodeMod || item.ProbedHotkeys.Count > 0)
             {
-                builder.AddButton(I18n.Get("复查此模组", "Recheck Mod"), () =>
+                string recheckText = I18n.Get("复查此模组", "Recheck Mod");
+                builder.AddButton(recheckText, () =>
                 {
                     PerformFullRescanAndRefreshInPlace(
                         forceInvalidateCache: true,
                         targetModId: item.ModId,
                         statusMessage: null);
                 }, null);
-                UiLayoutAndFontHelper.StyleActionButton(builder.Last, 114f, 34f, lrMargin: 6f, tbMargin: 2f, fontScale: 0.82f);
-                UiLayoutAndFontHelper.ApplyButtonTextTheme(builder.Last, Color.white, useDefaultTheme: true);
+                var recheckBtn = builder.Last;
+                UiLayoutAndFontHelper.ApplyButtonTextTheme(recheckBtn, Color.white, useDefaultTheme: true);
+                cardRowButtons.Add(new UiLayoutAndFontHelper.ActionButtonGroupItem(recheckBtn, 110f, 34f, 4f, 4f, recheckText));
 
-                builder.AddButton(I18n.Get("复制信息", "Copy Info"), () =>
+                string copyInfoText = I18n.Get("复制信息", "Copy Info");
+                builder.AddButton(copyInfoText, () =>
                 {
                     CopyModDiagnosticInfo(item);
                 }, null);
-                UiLayoutAndFontHelper.StyleActionButton(builder.Last, 98f, 34f, lrMargin: 6f, tbMargin: 2f, fontScale: 0.82f);
-                UiLayoutAndFontHelper.ApplyButtonTextTheme(builder.Last, Color.white, useDefaultTheme: true);
+                var copyInfoBtn = builder.Last;
+                UiLayoutAndFontHelper.ApplyButtonTextTheme(copyInfoBtn, Color.white, useDefaultTheme: true);
+                cardRowButtons.Add(new UiLayoutAndFontHelper.ActionButtonGroupItem(copyInfoBtn, 92f, 34f, 4f, 4f, copyInfoText));
+            }
+
+            if (cardRowButtons.Count > 0)
+            {
+                UiLayoutAndFontHelper.SynchronizeActionButtonGroup(cardRowButtons.ToArray());
             }
 
             UiLayoutAndFontHelper.AddFixedHorizontalSpace(builder, 8f);
@@ -820,8 +870,8 @@ namespace ProbablyUnifiedHotkeys
                         "<color=#b0b9c4>{0}No official ModConfig/Registry found, but {1} hotkey(s) were probed and integrated for runtime rebinding.</color>",
                         meta, item.ProbedHotkeys.Count)
                     : I18n.Format(
-                        "<color=#b0b9c4>{0}未检测到官方配置（可在模组设置中开启静态热键探测，或点「复制信息」反馈作者）。</color>",
-                        "<color=#b0b9c4>{0}No official config found (enable Static Hotkey Probe or click \"Copy Info\" to share).</color>",
+                        "<color=#b0b9c4>{0}未检测到官方配置（点「复制信息」反馈作者）。</color>",
+                        "<color=#b0b9c4>{0}No official config found (click \"Copy Info\" to share).</color>",
                         meta);
                 UiLayoutAndFontHelper.AddWrappedDiagnosticLabel(builder, 30f, subDesc);
             }
@@ -904,14 +954,16 @@ namespace ProbablyUnifiedHotkeys
 
             if (cand.IsForcedHotkey)
             {
-                builder.AddButton(I18n.Get("前去改键", "Rebind"), () =>
+                string rebindText = I18n.Get("前去改键", "Rebind");
+                builder.AddButton(rebindText, () =>
                 {
                     JumpToModInNormalView(cand.OwnerModId, cand.Label);
                 }, null);
-                UiLayoutAndFontHelper.StyleActionButton(builder.Last, 98f, 32f, lrMargin: 6f, tbMargin: 2f, fontScale: 0.80f);
-                UiLayoutAndFontHelper.ApplyButtonTextTheme(builder.Last, Color.white, useDefaultTheme: true);
+                var rebindBtn = builder.Last;
+                UiLayoutAndFontHelper.ApplyButtonTextTheme(rebindBtn, Color.white, useDefaultTheme: true);
 
-                builder.AddButton(I18n.Get("还原", "Revert"), () =>
+                string revertText = I18n.Get("还原", "Revert");
+                builder.AddButton(revertText, () =>
                 {
                     ComboKeyStore.SetForcedHotkey(cand.CanonicalId, false);
                     UiSessionState.ExpandedDiagnosticModIds.Add(cand.OwnerModId);
@@ -923,12 +975,17 @@ namespace ProbablyUnifiedHotkeys
                             "Restored [{0}] {1} to default type",
                             cand.ModDisplayName, cand.Label));
                 }, null);
-                UiLayoutAndFontHelper.StyleActionButton(builder.Last, 74f, 32f, lrMargin: 6f, tbMargin: 2f, fontScale: 0.80f);
-                UiLayoutAndFontHelper.ApplyButtonTextTheme(builder.Last, Color.white, useDefaultTheme: true);
+                var revertBtn = builder.Last;
+                UiLayoutAndFontHelper.ApplyButtonTextTheme(revertBtn, Color.white, useDefaultTheme: true);
+
+                UiLayoutAndFontHelper.SynchronizeActionButtonGroup(
+                    new UiLayoutAndFontHelper.ActionButtonGroupItem(rebindBtn, 92f, 34f, 4f, 4f, rebindText),
+                    new UiLayoutAndFontHelper.ActionButtonGroupItem(revertBtn, 76f, 34f, 4f, 4f, revertText));
             }
             else if (cand.IsIgnoredCandidate)
             {
-                builder.AddButton(I18n.Get("恢复提醒", "Restore"), () =>
+                string restoreText = I18n.Get("恢复提醒", "Restore");
+                builder.AddButton(restoreText, () =>
                 {
                     ComboKeyStore.SetIgnoredCandidate(cand.CanonicalId, false);
                     UiSessionState.ExpandedDiagnosticModIds.Add(cand.OwnerModId);
@@ -940,12 +997,15 @@ namespace ProbablyUnifiedHotkeys
                             "Restored [{0}] {1} to review candidates",
                             cand.ModDisplayName, cand.Label));
                 }, null);
-                UiLayoutAndFontHelper.StyleActionButton(builder.Last, 96f, 32f, lrMargin: 6f, tbMargin: 2f, fontScale: 0.80f);
-                UiLayoutAndFontHelper.ApplyButtonTextTheme(builder.Last, Color.white, useDefaultTheme: true);
+                var restoreBtn = builder.Last;
+                UiLayoutAndFontHelper.ApplyButtonTextTheme(restoreBtn, Color.white, useDefaultTheme: true);
+                UiLayoutAndFontHelper.SynchronizeActionButtonGroup(
+                    new UiLayoutAndFontHelper.ActionButtonGroupItem(restoreBtn, 92f, 34f, 4f, 4f, restoreText));
             }
             else if (cand.CanPromoteToHotkey && !cand.IsCurrentlyHotkey)
             {
-                builder.AddButton(I18n.Get("设为按键绑定", "Bind as Hotkey"), () =>
+                string promoteText = I18n.Get("设为按键绑定", "Bind as Hotkey");
+                builder.AddButton(promoteText, () =>
                 {
                     ComboKeyStore.SetForcedHotkey(cand.CanonicalId, true);
                     UiSessionState.ExpandedDiagnosticModIds.Add(cand.OwnerModId);
@@ -957,12 +1017,13 @@ namespace ProbablyUnifiedHotkeys
                             "Promoted [{0}] {1} to hotkey; click \"Rebind\" to assign a combo or None",
                             cand.ModDisplayName, cand.Label));
                 }, null);
-                UiLayoutAndFontHelper.StyleActionButton(builder.Last, 134f, 32f, lrMargin: 6f, tbMargin: 2f, fontScale: 0.80f);
-                UiLayoutAndFontHelper.ApplyButtonTextTheme(builder.Last, Color.white, useDefaultTheme: true);
+                var promoteBtn = builder.Last;
+                UiLayoutAndFontHelper.ApplyButtonTextTheme(promoteBtn, Color.white, useDefaultTheme: true);
 
                 if (cand.IsSuspiciousCandidate)
                 {
-                    builder.AddButton(I18n.Get("忽略(非按键)", "Ignore"), () =>
+                    string ignoreText = I18n.Get("忽略(非按键)", "Ignore");
+                    builder.AddButton(ignoreText, () =>
                     {
                         ComboKeyStore.SetIgnoredCandidate(cand.CanonicalId, true);
                         UiSessionState.ExpandedDiagnosticModIds.Add(cand.OwnerModId);
@@ -974,18 +1035,30 @@ namespace ProbablyUnifiedHotkeys
                                 "Ignored [{0}] {1} (excluded from review list; click Restore anytime)",
                                 cand.ModDisplayName, cand.Label));
                     }, null);
-                    UiLayoutAndFontHelper.StyleActionButton(builder.Last, 118f, 32f, lrMargin: 6f, tbMargin: 2f, fontScale: 0.80f);
-                    UiLayoutAndFontHelper.ApplyButtonTextTheme(builder.Last, Color.white, useDefaultTheme: true);
+                    var ignoreBtn = builder.Last;
+                    UiLayoutAndFontHelper.ApplyButtonTextTheme(ignoreBtn, Color.white, useDefaultTheme: true);
+
+                    UiLayoutAndFontHelper.SynchronizeActionButtonGroup(
+                        new UiLayoutAndFontHelper.ActionButtonGroupItem(promoteBtn, 124f, 34f, 4f, 4f, promoteText),
+                        new UiLayoutAndFontHelper.ActionButtonGroupItem(ignoreBtn, 116f, 34f, 4f, 4f, ignoreText));
+                }
+                else
+                {
+                    UiLayoutAndFontHelper.SynchronizeActionButtonGroup(
+                        new UiLayoutAndFontHelper.ActionButtonGroupItem(promoteBtn, 124f, 34f, 4f, 4f, promoteText));
                 }
             }
             else if (cand.IsCurrentlyHotkey)
             {
-                builder.AddButton(I18n.Get("前去改键", "Rebind"), () =>
+                string rebindText = I18n.Get("前去改键", "Rebind");
+                builder.AddButton(rebindText, () =>
                 {
                     JumpToModInNormalView(cand.OwnerModId, cand.Label);
                 }, null);
-                UiLayoutAndFontHelper.StyleActionButton(builder.Last, 98f, 32f, lrMargin: 6f, tbMargin: 2f, fontScale: 0.80f);
-                UiLayoutAndFontHelper.ApplyButtonTextTheme(builder.Last, Color.white, useDefaultTheme: true);
+                var rebindBtn = builder.Last;
+                UiLayoutAndFontHelper.ApplyButtonTextTheme(rebindBtn, Color.white, useDefaultTheme: true);
+                UiLayoutAndFontHelper.SynchronizeActionButtonGroup(
+                    new UiLayoutAndFontHelper.ActionButtonGroupItem(rebindBtn, 92f, 34f, 4f, 4f, rebindText));
             }
 
             UiLayoutAndFontHelper.AddFixedHorizontalSpace(builder, 8f);
@@ -1008,57 +1081,92 @@ namespace ProbablyUnifiedHotkeys
             builder.AddLabel(detailText, null);
             UiLayoutAndFontHelper.ConfigureWrappedDiagnosticLabel(builder.Last, detailText);
 
-            builder.AddButton(I18n.Get("前去改键", "Rebind"), () =>
+            string rebindText = I18n.Get("前去改键", "Rebind");
+            builder.AddButton(rebindText, () =>
             {
                 JumpToModInNormalView(probed.ModId, probed.DisplayName);
             }, null);
-            UiLayoutAndFontHelper.StyleActionButton(builder.Last, 98f, 32f, lrMargin: 6f, tbMargin: 2f, fontScale: 0.80f);
-            UiLayoutAndFontHelper.ApplyButtonTextTheme(builder.Last, Color.white, useDefaultTheme: true);
+            var rebindBtn = builder.Last;
+            UiLayoutAndFontHelper.ApplyButtonTextTheme(rebindBtn, Color.white, useDefaultTheme: true);
+            UiLayoutAndFontHelper.SynchronizeActionButtonGroup(
+                new UiLayoutAndFontHelper.ActionButtonGroupItem(rebindBtn, 92f, 34f, 4f, 4f, rebindText));
 
             UiLayoutAndFontHelper.AddFixedHorizontalSpace(builder, 8f);
             builder.End();
         }
 
-        private static void CopyFullDiagnosticSummary()
+        internal static string BuildFullDiagnosticSummaryText(ModScanReport? reportInput = null)
         {
-            var report = UiSessionState.ScanReport ?? new ModScanReport();
+            var report = reportInput ?? UiSessionState.ScanReport ?? new ModScanReport();
             string? ver = report.Mods.FirstOrDefault(m => string.Equals(m.ModId, I18n.ModId, StringComparison.OrdinalIgnoreCase))?.Version;
             if (string.IsNullOrEmpty(ver)) ver = "1.5.0";
+            bool includeProbed = ModFeatureConfig.EnableDllProbe;
             var sb = new System.Text.StringBuilder(1024);
-            sb.AppendFormat(
-                "[ProbablyUnifiedHotkeys v{0} Diagnostics] Total={1} | Managed={2} | Attention={3} | AssetOnly={4} | ProbedHotkeys={5}\n",
-                ver,
-                report.EnabledModCount,
-                report.ManagedModCount,
-                report.AttentionModCount,
-                report.AssetOnlyModCount,
-                report.ProbedHotkeysCount);
+            if (includeProbed)
+            {
+                sb.AppendFormat(
+                    "[ProbablyUnifiedHotkeys v{0} Diagnostics] Total={1} | Managed={2} | Attention={3} | AssetOnly={4} | ProbedHotkeys={5}\n",
+                    ver,
+                    report.EnabledModCount,
+                    report.ManagedModCount,
+                    report.AttentionModCount,
+                    report.AssetOnlyModCount,
+                    report.ProbedHotkeysCount);
+            }
+            else
+            {
+                sb.AppendFormat(
+                    "[ProbablyUnifiedHotkeys v{0} Diagnostics] Total={1} | Managed={2} | Attention={3} | AssetOnly={4}\n",
+                    ver,
+                    report.EnabledModCount,
+                    report.ManagedModCount,
+                    report.AttentionModCount,
+                    report.AssetOnlyModCount);
+            }
 
             foreach (var item in report.Mods)
             {
                 if (item.Status == ModDiagnosticStatus.AssetOnlyMod) continue;
                 bool interesting = item.Status == ModDiagnosticStatus.HasCandidates ||
                                    item.Status == ModDiagnosticStatus.UnmanagedCodeMod ||
-                                   item.ProbedHotkeys.Count > 0;
+                                   (includeProbed && item.ProbedHotkeys.Count > 0);
                 if (!interesting) continue;
 
-                sb.AppendFormat(
-                    "- [{0}] {1} (Id={2}, Author={3}, Ver={4}, WorkshopId={5}) | Keys={6}, Settings={7}, Probed={8}, Raw={9}, Ignored={10}\n",
-                    item.Status,
-                    item.DisplayName,
-                    item.ModId,
-                    item.Author,
-                    item.Version,
-                    item.WorkshopId,
-                    item.ManagedHotkeyCount,
-                    item.ManagedGeneralCount,
-                    item.ProbedHotkeys.Count,
-                    item.CandidateEntries.Count,
-                    item.IgnoredCandidateCount);
-
-                foreach (var p in item.ProbedHotkeys)
+                if (includeProbed)
                 {
-                    sb.AppendFormat("  * Probed: {0} [{1}] ({2})\n", p.DisplayName, UiLayoutAndFontHelper.FormatHotkeyComboText(p), p.ProbedSourceDetail);
+                    sb.AppendFormat(
+                        "- [{0}] {1} (Id={2}, Author={3}, Ver={4}, WorkshopId={5}) | Keys={6}, Settings={7}, Probed={8}, Raw={9}, Ignored={10}\n",
+                        item.Status,
+                        item.DisplayName,
+                        item.ModId,
+                        item.Author,
+                        item.Version,
+                        item.WorkshopId,
+                        item.ManagedHotkeyCount,
+                        item.ManagedGeneralCount,
+                        item.ProbedHotkeys.Count,
+                        item.CandidateEntries.Count,
+                        item.IgnoredCandidateCount);
+
+                    foreach (var p in item.ProbedHotkeys)
+                    {
+                        sb.AppendFormat("  * Probed: {0} [{1}] ({2})\n", p.DisplayName, UiLayoutAndFontHelper.FormatHotkeyComboText(p), p.ProbedSourceDetail);
+                    }
+                }
+                else
+                {
+                    sb.AppendFormat(
+                        "- [{0}] {1} (Id={2}, Author={3}, Ver={4}, WorkshopId={5}) | Keys={6}, Settings={7}, Raw={8}, Ignored={9}\n",
+                        item.Status,
+                        item.DisplayName,
+                        item.ModId,
+                        item.Author,
+                        item.Version,
+                        item.WorkshopId,
+                        item.ManagedHotkeyCount,
+                        item.ManagedGeneralCount,
+                        item.CandidateEntries.Count,
+                        item.IgnoredCandidateCount);
                 }
                 foreach (var c in item.CandidateEntries)
                 {
@@ -1069,10 +1177,19 @@ namespace ProbablyUnifiedHotkeys
                 }
             }
 
-            GUIUtility.systemCopyBuffer = sb.ToString();
-            UiSessionState.DiagnosticStatusMessage = I18n.Get(
-                "已复制全部待排查/只读探测模组汇总信息到剪贴板",
-                "Copied full diagnostics & probed hotkeys summary to clipboard");
+            return sb.ToString();
+        }
+
+        private static void CopyFullDiagnosticSummary()
+        {
+            GUIUtility.systemCopyBuffer = BuildFullDiagnosticSummaryText();
+            UiSessionState.DiagnosticStatusMessage = ModFeatureConfig.EnableDllProbe
+                ? I18n.Get(
+                    "已复制全部待排查/只读探测模组汇总信息到剪贴板",
+                    "Copied full diagnostics & probed hotkeys summary to clipboard")
+                : I18n.Get(
+                    "已复制全部待排查模组汇总信息到剪贴板",
+                    "Copied mod diagnostics summary to clipboard");
             RefreshDiagnosticStickyHeader();
         }
 
@@ -1134,7 +1251,11 @@ namespace ProbablyUnifiedHotkeys
                     if (UiSessionState.TryGetCardParts(targetGroup, out var parts))
                     {
                         UiLayoutAndFontHelper.StyleFoldButton(parts.FoldArrowElement, 36f);
-                        UiLayoutAndFontHelper.SyncCompactActionButton(parts.ResetButtonElement);
+                        if (parts.ResetButtonElement != null)
+                        {
+                            UiLayoutAndFontHelper.SynchronizeActionButtonGroup(
+                                new UiLayoutAndFontHelper.ActionButtonGroupItem(parts.ResetButtonElement, 104f, 36f, 4f, 4f, I18n.Get("恢复默认", "Reset")));
+                        }
                     }
                     TopSearchAndActionBar.RefreshExpandAllButtonState();
                 }
@@ -1291,9 +1412,10 @@ namespace ProbablyUnifiedHotkeys
                             if (UiSessionState.TryGetCardParts(group, out var parts))
                             {
                                 UiLayoutAndFontHelper.StyleFoldButton(parts.FoldArrowElement, 36f);
-                                if (group.IsExpanded)
+                                if (group.IsExpanded && parts.ResetButtonElement != null)
                                 {
-                                    UiLayoutAndFontHelper.SyncCompactActionButton(parts.ResetButtonElement);
+                                    UiLayoutAndFontHelper.SynchronizeActionButtonGroup(
+                                        new UiLayoutAndFontHelper.ActionButtonGroupItem(parts.ResetButtonElement, 104f, 36f, 4f, 4f, I18n.Get("恢复默认", "Reset")));
                                 }
                             }
                         }
@@ -1336,10 +1458,7 @@ namespace ProbablyUnifiedHotkeys
                 }
                 else if (found.Status == ModDiagnosticStatus.UnmanagedCodeMod)
                 {
-                    UiSessionState.DiagnosticStatusMessage = I18n.Format(
-                        "已复查 [{0}]：未检测到官方配置项（可在设置中开启「静态热键探测与改键」自动探查并接管硬编码热键）",
-                        "Rechecked [{0}]: No official config found (enable \"Static Hotkey Probe & Rebind\" to detect and rebind hardcoded keys).",
-                        found.DisplayName);
+                    UiSessionState.DiagnosticStatusMessage = BuildUnmanagedRecheckStatusMessage(found.DisplayName);
                 }
                 else
                 {
@@ -1377,6 +1496,19 @@ namespace ProbablyUnifiedHotkeys
             {
                 RebuildDiagnosticView();
             }
+        }
+
+        internal static string BuildUnmanagedRecheckStatusMessage(string displayName)
+        {
+            return ModFeatureConfig.EnableDllProbe
+                ? I18n.Format(
+                    "已复查 [{0}]：未检测到官方配置项（可在设置中开启「静态热键探测与改键」自动探查并接管硬编码热键）",
+                    "Rechecked [{0}]: No official config found (enable \"Static Hotkey Probe & Rebind\" to detect and rebind hardcoded keys).",
+                    displayName)
+                : I18n.Format(
+                    "已复查 [{0}]：未检测到官方配置项",
+                    "Rechecked [{0}]: No official config found.",
+                    displayName);
         }
 
         internal static bool AllVisibleDiagnosticSectionsExpanded()

@@ -294,3 +294,14 @@
   - `StandaloneModWindow_VanillaHotkeyApplyAndPresetRestore_WritesKeyAndModifiers`：独立模组窗口下原版快捷键预设恢复与修改双向落盘；
   - `V151_VanillaStandaloneWindow_FiveAntiDirtyScenarios_Verification`：独立原版设置页单键、组合键、解绑、重绑及放弃修改 5 大防假脏场景全闭环。
 - **全套单测最终总数**：91/91 项测试 100% 绿灯全量通过，0 错误 0 警告。
+
+---
+
+## 10. v1.5.1 改造件封面双通道预加载增量映射
+
+- **`src/ProbablyUnifiedHotkeys/Patches/Performance/PerformancePatches.cs`**：
+  - `PersistentPreviewCache` 与 `_knownNoLocalPreviewIds`：缓存有效封面 `Sprite` 并记录无本地 `preview.png` 的模组 ID，消除重复磁盘探测；
+  - `ModUIPrewarmRunner`：挂接 `DontDestroyOnLoad` 常驻节点，按帧时间预算（关闭面板 `<= 2.0ms`、打开面板 `<= 1.0ms`）分帧预解码本地图，并订阅 `ModWorkshop.OnDetailsUpdated` 以限流并发（`<= 2`）通过 `this.StartCoroutine` 驱动原生 `DownloadPreview` 预拉取云端封面；
+  - `Patch_ModUIManager_ApplyPreview`：校验 `selectedModID == id` 后同步封面缓存，严格隔离 `HideOwnCoverInModsPanel` 仅作用于本模组。
+- **`src/ProbablyUnifiedHotkeys/Config/ModFeatureConfig.cs` & `ModEntry.cs`**：
+  - 新增 `ModsPreviewCacheToggled` 事件，关闭 `enable_mods_preview_cache` 时立即清空 `PersistentPreviewCache` 与 `_knownNoLocalPreviewIds` 并还原原版行为。

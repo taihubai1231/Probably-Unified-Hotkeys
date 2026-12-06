@@ -65,7 +65,7 @@ jobs:
           $tag = "${{ github.ref_name }}"
           if ([string]::IsNullOrWhiteSpace($tag) -or $tag -eq "main") {
             $tag = "${{ github.event.inputs.release_tag }}"
-            if ([string]::IsNullOrWhiteSpace($tag)) { $tag = "v1.5.0" }
+            if ([string]::IsNullOrWhiteSpace($tag)) { $tag = "v1.5.2" }
           }
           $dllSource = "src/ProbablyUnifiedHotkeys/bin/Release/netstandard2.1/ProbablyUnifiedHotkeys.dll"
           if (-not (Test-Path $dllSource)) {
@@ -90,12 +90,11 @@ jobs:
         shell: pwsh
         run: |
           $notes = @(
-            "## v1.5.1 更新说明",
+            "## v1.5.2 更新说明",
             "",
-            "1. 新增选项页面显示位置三态切换，支持模组界面合并至原版界面、模组独立界面在原版选项页左下角放置模组设置入口，以及切换为原版设置界面仅从改造件页面齿轮打开模组配置。",
-            "2. 支持通过拖动上下移动卡片顺序，提供按名称升序、按名称降序、自由拖动排列、最近启用优先、按键数量优先与游戏加载顺序 6 种排序方式，卡片排布顺序随预设方案保存。",
-            "3. 在改造件齿轮页与本模组卡片内开放 7 组功能设置，支持单独调整工具栏控件显隐、打字停顿响应延时、按键录入与冲突规则、界面语言及各项加速开关。",
-            "4. 修复「物品堆叠增强」等动态本地化模组在游戏主菜单阶段引发的选项页回退问题；为本地未打包图片的工坊模组补充 Steam 云端封面预请求与跨页面缓存。"
+            "1. 修复「公司增强」等多分区同名配置项被合并遗漏的问题，完整显示全部人物与分区设置；修正数值及等级下拉选项误识别为快捷键的情况，兼容完整修饰键名的组合键解析，并将 10 款本身无配置项的功能模组移出待排查列表。",
+            "2. 修复「优先加载本地模组封面图」实际加载效果：分帧加载本地封面，提前打开改造件页面不再中断后台预热；为未附带本地图片的工坊模组补充云端封面后台预下载，减少切换模组时的空白闪烁与快速切换导致的封面错位，关闭开关时同步清空封面缓存。",
+            "3. 尝试优化响应式布局设计。"
           ) -join "`n"
           $notes | Out-File -FilePath "release_notes.md" -Encoding utf8
 

@@ -50,6 +50,7 @@ namespace ProbablyUnifiedHotkeys
             {
                 _perfPatchesHookRegistered = true;
                 ModFeatureConfig.PerformancePatchesToggled += PerformancePatches.ResetSessionState;
+                ModFeatureConfig.ModsPreviewCacheToggled += PerformancePatches.OnModsPreviewCacheSettingChanged;
             }
 
             workshopHarmony = new Harmony("probably_unified_hotkeys.workshop");
@@ -112,6 +113,7 @@ namespace ProbablyUnifiedHotkeys
                 {
                     _perfPatchesHookRegistered = false;
                     ModFeatureConfig.PerformancePatchesToggled -= PerformancePatches.ResetSessionState;
+                    ModFeatureConfig.ModsPreviewCacheToggled -= PerformancePatches.OnModsPreviewCacheSettingChanged;
                 }
 
                 OptionUiHost.Active?.ResetSessionState();

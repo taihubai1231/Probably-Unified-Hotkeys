@@ -3,7 +3,7 @@
   <ID>probably_unified_hotkeys</ID>
   <Name>可能是按键统一优化 / Probably Unified Hotkeys</Name>
   <Author>太湖白1231</Author>
-  <ModVersion>1.5.1</ModVersion>
+  <ModVersion>1.5.2</ModVersion>
   <Description>将《深空当铺》原版与工坊模组的快捷键、常规设置合并至官方 ESC「选项」页，支持多种界面形态切换与自由设置。
 【操作说明】
 • 按 ESC 打开「选项」，在独立界面模式下可点击原版选项页左下角入口打开模组设置；点击目标按键直接录入，支持组合键、鼠标右键与侧键，按 Esc 设为「无」，单击鼠标左键取消。

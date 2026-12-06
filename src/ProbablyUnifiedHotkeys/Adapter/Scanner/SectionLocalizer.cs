@@ -116,6 +116,8 @@ namespace ProbablyUnifiedHotkeys
                 { "Appearance", ("外观与视觉", "Appearance") },
                 { "Gameplay", ("玩法机制", "Gameplay") },
                 { "Mechanics", ("玩法机制", "Mechanics") },
+                { "Behavior", ("行为设置", "Behavior") },
+                { "Maintenance", ("维护与重置", "Maintenance") },
                 { "Performance", ("性能与优化", "Performance") },
                 { "Optimization", ("性能与优化", "Optimization") },
                 { "Advanced", ("高级设置", "Advanced") },

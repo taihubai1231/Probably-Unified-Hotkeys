@@ -60,8 +60,108 @@ namespace ProbablyUnifiedHotkeys
         {
         }
 
-        public static string GetDynamicTopHintText()
+        internal const float TopRow2DropdownWidth = 124f;
+        internal const float TopRow2ConflictBtnWidth = 144f;
+        internal const float TopRow2DiagnosticBtnWidth = 124f;
+        internal const float TopRow2ExpandBtnWidth = 96f;
+
+        private static bool IsElementSelfActive(CustomUIElement? el)
         {
+            return el?.root != null && el.root.activeSelf;
+        }
+
+        internal static float ComputeTopRow2FixedOccupiedWidth(bool hasDropdown, bool hasConflictBtn, bool hasDiagnosticBtn, bool hasExpandBtn)
+        {
+            float sum = 12f; // 左右 AddSpace(6f)
+            int visibleLeftControls = 0;
+            if (hasDropdown) { sum += TopRow2DropdownWidth; visibleLeftControls++; }
+            if (hasConflictBtn) { sum += TopRow2ConflictBtnWidth; visibleLeftControls++; }
+            if (hasDiagnosticBtn) { sum += TopRow2DiagnosticBtnWidth; visibleLeftControls++; }
+            if (hasExpandBtn) { sum += TopRow2ExpandBtnWidth; visibleLeftControls++; }
+            // [Space6] [ctrl1..N] [Hint] [Space6] 共 N+3 个子项 => N+2 处 4f 间距
+            sum += (visibleLeftControls + 2) * 4f;
+            return sum;
+        }
+
+        internal static void SynchronizeTopActionButtons()
+        {
+            var visibleItems = new List<UiLayoutAndFontHelper.ActionButtonGroupItem>(3);
+            if (IsElementSelfActive(UiSessionState.ConflictToggleBtn))
+            {
+                visibleItems.Add(new UiLayoutAndFontHelper.ActionButtonGroupItem(
+                    UiSessionState.ConflictToggleBtn, TopRow2ConflictBtnWidth, 36f, 4f, 4f,
+                    "[!] 仅看冲突 (99 组)", "返回完整设置", "[!] Conflicts (99)", "Back to Settings"));
+            }
+            if (IsElementSelfActive(UiSessionState.DiagnosticToggleBtn))
+            {
+                visibleItems.Add(new UiLayoutAndFontHelper.ActionButtonGroupItem(
+                    UiSessionState.DiagnosticToggleBtn, TopRow2DiagnosticBtnWidth, 36f, 4f, 4f,
+                    "模组排查 (99)", "返回完整设置", "Diagnostics (99)", "Back to Settings"));
+            }
+            if (IsElementSelfActive(UiSessionState.ExpandToggleBtn))
+            {
+                visibleItems.Add(new UiLayoutAndFontHelper.ActionButtonGroupItem(
+                    UiSessionState.ExpandToggleBtn, TopRow2ExpandBtnWidth, 36f, 4f, 4f,
+                    "全部展开", "全部收起", "Expand All", "Collapse All"));
+            }
+
+            if (visibleItems.Count > 0)
+            {
+                UiLayoutAndFontHelper.SynchronizeActionButtonGroup(visibleItems.ToArray());
+            }
+
+            UpdateTopHintLabelFit();
+        }
+
+        internal static void UpdateTopHintLabelFit()
+        {
+            var hintEl = UiSessionState.TopHintLabelEl;
+            if (!IsElementSelfActive(hintEl) || hintEl!.text == null) return;
+
+            bool hasDropdown = IsElementSelfActive(UiSessionState.NormalDisplayDropdown) || IsElementSelfActive(UiSessionState.DiagnosticFilterDropdown);
+            float occupied = ComputeTopRow2FixedOccupiedWidth(
+                hasDropdown,
+                IsElementSelfActive(UiSessionState.ConflictToggleBtn),
+                IsElementSelfActive(UiSessionState.DiagnosticToggleBtn),
+                IsElementSelfActive(UiSessionState.ExpandToggleBtn));
+
+            float cw = UiLayoutAndFontHelper.GetCurrentContainerWidth();
+            float effectiveWidth = cw > 0f ? cw : 720f;
+            float availHintWidth = Mathf.Max(90f, effectiveWidth - occupied);
+            bool useCompactHint = cw > 0f && cw < UiLayoutAndFontHelper.BreakpointCompactMax && availHintWidth < 165f;
+
+            string hintText = GetDynamicTopHintText(useCompactHint);
+            UiLayoutAndFontHelper.SetTextIfChanged(hintEl, hintText);
+            I18n.ApplyFontIfRuntime(hintEl.text, hintText);
+
+            if (hintEl.root != null)
+            {
+                var hintLe = hintEl.root.GetComponent<LayoutElement>() ?? hintEl.root.AddComponent<LayoutElement>();
+                hintLe.layoutPriority = 10;
+                hintLe.minWidth = 0f;
+                hintLe.preferredWidth = availHintWidth;
+                hintLe.preferredHeight = 34f;
+                hintLe.flexibleWidth = 1f;
+                hintLe.flexibleHeight = 0f;
+            }
+
+            float baseFontSize = UiLayoutAndFontHelper.BaseButtonFontSize > 0f ? UiLayoutAndFontHelper.BaseButtonFontSize : 20f;
+            float maxHintSize = Mathf.Clamp(Mathf.Round(baseFontSize * 0.72f), 11f, 14f);
+            UiLayoutAndFontHelper.ApplySinglePassFontSize(hintEl.text, hintText, new UiLayoutAndFontHelper.ButtonFitSpec
+            {
+                AvailWidth = availHintWidth,
+                AvailHeight = 32f,
+                MaxFontSize = maxHintSize,
+                MinFontSize = 11f
+            });
+        }
+
+        public static string GetDynamicTopHintText(bool compact = false)
+        {
+            if (compact)
+            {
+                return I18n.Get("组合/侧键 | Esc=无", "Combos | Esc=None");
+            }
             return I18n.Get("Ctrl/Shift/Alt+侧键 | Esc=无", "Combos/Side | Esc=None");
         }
 
@@ -78,7 +178,8 @@ namespace ProbablyUnifiedHotkeys
             builder.BeginRow(8f, TextAnchor.MiddleCenter);
             var row1Obj = builder.CurrentContainer.gameObject;
             UiSessionState.TopRow1Obj = row1Obj;
-            builder.AddSpace(10f);
+            UiLayoutAndFontHelper.ConfigureStretchRowObject(row1Obj, 38f);
+            builder.AddSpace(8f);
 
             builder.AddDropdown(
                 new List<string>
@@ -131,7 +232,7 @@ namespace ProbablyUnifiedHotkeys
                 I18n.ApplyFontIfRuntime(searchEl.input.placeholder as TextMeshProUGUI, searchEl.input.placeholder is TextMeshProUGUI phTmp ? phTmp.text : null);
             }
 
-            builder.AddSpace(10f);
+            builder.AddSpace(8f);
             builder.End();
 
             if (!ModFeatureConfig.ShowTopSearchBar)
@@ -143,10 +244,11 @@ namespace ProbablyUnifiedHotkeys
             builder.AddSpace(6f);
 
             // 第二行：选项(显示模式/排查分类) + 仅看冲突 + 模组排查 + 全部展开/收起 + 快捷提示（紧凑单行排版）
-            builder.BeginRow(6f, TextAnchor.MiddleCenter);
+            builder.BeginRow(4f, TextAnchor.MiddleCenter);
             var row2Obj = builder.CurrentContainer.gameObject;
             UiSessionState.TopRow2Obj = row2Obj;
-            builder.AddSpace(10f);
+            UiLayoutAndFontHelper.ConfigureStretchRowObject(row2Obj, 38f);
+            builder.AddSpace(6f);
 
             // 1. 完整设置展示筛选下拉选项 (显示: 全部 / 仅展示按键 / 仅展示常规)
             builder.AddDropdown(
@@ -161,8 +263,8 @@ namespace ProbablyUnifiedHotkeys
                 "unified_display_filter"
             );
             UiSessionState.NormalDisplayDropdown = builder.Last;
-            UiSessionState.NormalDisplayDropdown.SetFixedWidth(158f);
-            UiSessionState.NormalDisplayDropdown.SetPreferredSize(158f, 36f);
+            UiSessionState.NormalDisplayDropdown.SetFixedWidth(TopRow2DropdownWidth);
+            UiSessionState.NormalDisplayDropdown.SetPreferredSize(TopRow2DropdownWidth, 36f);
             I18n.ApplyFontToDropdown(UiSessionState.NormalDisplayDropdown, forceCjkCapableList: I18n.IsChinese);
             if (!ModFeatureConfig.ShowDisplayFilterDropdown)
             {
@@ -178,8 +280,8 @@ namespace ProbablyUnifiedHotkeys
                 "unified_diagnostic_filter"
             );
             UiSessionState.DiagnosticFilterDropdown = builder.Last;
-            UiSessionState.DiagnosticFilterDropdown.SetFixedWidth(158f);
-            UiSessionState.DiagnosticFilterDropdown.SetPreferredSize(158f, 36f);
+            UiSessionState.DiagnosticFilterDropdown.SetFixedWidth(TopRow2DropdownWidth);
+            UiSessionState.DiagnosticFilterDropdown.SetPreferredSize(TopRow2DropdownWidth, 36f);
             I18n.ApplyFontToDropdown(UiSessionState.DiagnosticFilterDropdown, forceCjkCapableList: I18n.IsChinese);
             if (UiSessionState.DiagnosticFilterDropdown?.root != null)
             {
@@ -222,11 +324,7 @@ namespace ProbablyUnifiedHotkeys
             {
                 UiLayoutAndFontHelper.CaptureDefaultButtonTheme(UiSessionState.ExpandToggleBtn, forceRefresh: true, layer: layer);
             }
-            if (I18n.IsChinese && FontLoader.Instance != null && FontLoader.Instance.simplifiedChineseFont != null)
-            {
-                UiLayoutAndFontHelper.ActiveButtonFont = FontLoader.Instance.simplifiedChineseFont;
-            }
-            else if (UiSessionState.ExpandToggleBtn?.text?.font != null)
+            if (UiSessionState.ExpandToggleBtn?.text?.font != null)
             {
                 UiLayoutAndFontHelper.ActiveButtonFont = UiSessionState.ExpandToggleBtn.text.font;
             }
@@ -237,9 +335,7 @@ namespace ProbablyUnifiedHotkeys
                 windowRoot.SetActive(false);
             }
 
-            UiLayoutAndFontHelper.StyleActionButton(UiSessionState.ConflictToggleBtn, 168f, 36f, lrMargin: 8f, tbMargin: 3f, fontScale: 0.85f);
-            UiLayoutAndFontHelper.StyleActionButton(UiSessionState.DiagnosticToggleBtn, 140f, 36f, lrMargin: 8f, tbMargin: 3f, fontScale: 0.85f);
-            UiLayoutAndFontHelper.StyleActionButton(UiSessionState.ExpandToggleBtn, 112f, 36f, lrMargin: 8f, tbMargin: 3f, fontScale: 0.85f);
+            SynchronizeTopActionButtons();
 
             ConflictAggregationView.UpdateConflictToggleButtonAppearance();
             ModDiagnosticView.UpdateDiagnosticToggleButtonAppearance();
@@ -250,38 +346,23 @@ namespace ProbablyUnifiedHotkeys
             UiSessionState.TopHintLabelEl = hintEl;
             if (hintEl != null)
             {
-                I18n.ApplyFontIfRuntime(hintEl.text, topHintText);
-                if (hintEl.root != null)
-                {
-                    var hintLe = hintEl.root.GetComponent<LayoutElement>() ?? hintEl.root.AddComponent<LayoutElement>();
-                    hintLe.minWidth = 0f;
-                    hintLe.preferredWidth = 220f;
-                    hintLe.preferredHeight = 34f;
-                    hintLe.flexibleWidth = 1f;
-                    hintLe.flexibleHeight = 0f;
-                }
                 if (hintEl.text != null)
                 {
                     hintEl.text.enableWordWrapping = false;
                     hintEl.text.overflowMode = TextOverflowModes.Ellipsis;
                     hintEl.text.alignment = TextAlignmentOptions.MidlineRight;
                     hintEl.text.color = new Color(0.60f, 0.64f, 0.69f, 1f);
-                    float baseFontSize = UiLayoutAndFontHelper.BaseButtonFontSize > 0f ? UiLayoutAndFontHelper.BaseButtonFontSize : 20f;
-                    float maxHintSize = Mathf.Clamp(baseFontSize * 0.78f, 12f, 17f);
-                    UiLayoutAndFontHelper.ApplySinglePassFontSize(hintEl.text, hintEl.text.text, new UiLayoutAndFontHelper.ButtonFitSpec
-                    {
-                        AvailWidth = 220f,
-                        AvailHeight = 30f,
-                        MaxFontSize = maxHintSize,
-                        MinFontSize = 11f
-                    });
                 }
                 if (!ModFeatureConfig.ShowTopKeybindHint)
                 {
                     hintEl.SetVisible(false);
                 }
+                else
+                {
+                    UpdateTopHintLabelFit();
+                }
             }
-            builder.AddSpace(10f);
+            builder.AddSpace(6f);
             builder.End();
 
             bool row2AllHidden = !ModFeatureConfig.ShowDisplayFilterDropdown &&
@@ -390,13 +471,8 @@ namespace ProbablyUnifiedHotkeys
                 if (UiSessionState.TopHintLabelEl != null)
                 {
                     UiSessionState.TopHintLabelEl.SetVisible(showHint);
-                    if (showHint && UiSessionState.TopHintLabelEl.text != null)
-                    {
-                        string hintText = GetDynamicTopHintText();
-                        UiSessionState.TopHintLabelEl.SetText(hintText);
-                        I18n.ApplyFontIfRuntime(UiSessionState.TopHintLabelEl.text, hintText);
-                    }
                 }
+                SynchronizeTopActionButtons();
 
                 bool row2AllHidden = !showFilter && !showConflict && !showDiag && !showExpand && !showHint && !UiSessionState.IsConflictViewActive && !UiSessionState.IsDiagnosticViewActive;
                 if (UiSessionState.TopRow2Obj != null)
@@ -1485,7 +1561,7 @@ namespace ProbablyUnifiedHotkeys
             UiSessionState.AllExpanded = UiSessionState.IsDiagnosticViewActive
                 ? ModDiagnosticView.AllVisibleDiagnosticSectionsExpanded()
                 : AllVisibleCardsExpanded();
-            UiLayoutAndFontHelper.SetButtonTextFast(UiSessionState.ExpandToggleBtn, UiSessionState.AllExpanded ? I18n.Get("全部收起", "Collapse All") : I18n.Get("全部展开", "Expand All"));
+            UiLayoutAndFontHelper.SetActionButtonText(UiSessionState.ExpandToggleBtn, UiSessionState.AllExpanded ? I18n.Get("全部收起", "Collapse All") : I18n.Get("全部展开", "Expand All"));
         }
 
         /// <summary>
@@ -1534,7 +1610,7 @@ namespace ProbablyUnifiedHotkeys
 
             UiSessionState.AllExpanded = !UiSessionState.AllExpanded;
             bool targetExpanded = UiSessionState.AllExpanded;
-            UiLayoutAndFontHelper.SetButtonTextFast(UiSessionState.ExpandToggleBtn, targetExpanded ? I18n.Get("全部收起", "Collapse All") : I18n.Get("全部展开", "Expand All"));
+            UiLayoutAndFontHelper.SetActionButtonText(UiSessionState.ExpandToggleBtn, targetExpanded ? I18n.Get("全部收起", "Collapse All") : I18n.Get("全部展开", "Expand All"));
 
             bool isFiltered = !string.IsNullOrWhiteSpace(UiSessionState.SearchQuery) || UiSessionState.NormalDisplayMode != NormalDisplayMode.All;
 

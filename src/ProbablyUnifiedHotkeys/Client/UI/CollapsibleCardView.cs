@@ -82,7 +82,7 @@ namespace ProbablyUnifiedHotkeys
                 );
             string cardHeaderText = $"<b>{title}</b> {badge}";
             builder.AddLabel(cardHeaderText, labelId);
-            UiLayoutAndFontHelper.ConfigureSingleLineRowLabel(builder.Last, cardHeaderText, minWidth: 200f, minHeight: 32f);
+            UiLayoutAndFontHelper.ConfigureSingleLineRowLabel(builder.Last, cardHeaderText, minWidth: 140f, minHeight: 32f);
 
             builder.AddFlexibleSpace();
             buildRightContent?.Invoke(builder);
@@ -99,7 +99,8 @@ namespace ProbablyUnifiedHotkeys
                     onResetClicked();
                 }, resetButtonId);
                 card.ResetButtonElement = builder.Last;
-                UiLayoutAndFontHelper.StyleActionButton(card.ResetButtonElement, 112f, 36f, lrMargin: 8f, tbMargin: 2f, fontScale: 0.86f);
+                UiLayoutAndFontHelper.SynchronizeActionButtonGroup(
+                    new UiLayoutAndFontHelper.ActionButtonGroupItem(card.ResetButtonElement, 104f, 36f, 4f, 4f, I18n.Get("恢复默认", "Reset")));
                 card.ResetButtonElement?.SetVisible(initialExpanded && card.ResetToDefaultsAction != null);
             }
 
@@ -188,7 +189,24 @@ namespace ProbablyUnifiedHotkeys
                     () => OnManualFoldVanillaCard(card),
                     card.ResetToDefaultsAction,
                     section.note != null
-                        ? (Action<CustomUIBuilder>)(b => b.AddWarning(SafeSectionText(section.note, string.Empty), noteId))
+                        ? (Action<CustomUIBuilder>)(b =>
+                        {
+                            b.AddWarning(SafeSectionText(section.note, string.Empty), noteId);
+                            var warnEl = b.Last;
+                            if (warnEl?.root != null)
+                            {
+                                var warnLe = warnEl.root.GetComponent<LayoutElement>() ?? warnEl.root.AddComponent<LayoutElement>();
+                                warnLe.layoutPriority = 100;
+                                warnLe.minWidth = 0f;
+                                warnLe.preferredWidth = 150f;
+                                warnLe.flexibleWidth = 0f;
+                            }
+                            if (warnEl?.text != null)
+                            {
+                                warnEl.text.enableWordWrapping = false;
+                                warnEl.text.overflowMode = TextOverflowModes.Ellipsis;
+                            }
+                        })
                         : null,
                     out GameObject headerRow,
                     out CustomUIElement foldBtn
@@ -229,7 +247,7 @@ namespace ProbablyUnifiedHotkeys
                     var vanillaLabelEl = builder.Handle?.Get("label_" + entry.id) ?? UiSessionState.CurrentWindow?.Get("label_" + entry.id);
                     if (vanillaLabelEl != null)
                     {
-                        UiLayoutAndFontHelper.ConfigureSingleLineRowLabel(vanillaLabelEl, vanillaLabelEl.text != null ? vanillaLabelEl.text.text : SafeSectionText(entry.label, entry.id), minWidth: 180f);
+                        UiLayoutAndFontHelper.ConfigureSingleLineRowLabel(vanillaLabelEl, vanillaLabelEl.text != null ? vanillaLabelEl.text.text : SafeSectionText(entry.label, entry.id), minWidth: 140f);
                     }
                     var vanillaCtrlEl = builder.Handle?.Get(entry.id) ?? UiSessionState.CurrentWindow?.Get(entry.id);
                     if (vanillaCtrlEl?.input != null && vanillaCtrlEl.root != null)
@@ -780,7 +798,7 @@ namespace ProbablyUnifiedHotkeys
                     return;
                 }
 
-                UiLayoutAndFontHelper.ConfigureSingleLineRowLabel(builder.Last, labelText, minWidth: 200f, minHeight: 30f);
+                UiLayoutAndFontHelper.ConfigureSingleLineRowLabel(builder.Last, labelText, minWidth: 140f, minHeight: 30f);
                 builder.AddFlexibleSpace();
 
                 switch (gen.Kind)
@@ -817,9 +835,11 @@ namespace ProbablyUnifiedHotkeys
                         break;
 
                     case OptionKind.Slider:
+                    {
+                        UiLayoutAndFontHelper.GetResponsiveSliderWidths(UiLayoutAndFontHelper.GetCurrentContainerWidth(), out float valW, out float sliderW);
                         builder.AddLabel(sliderValText, "val_" + gen.Id);
                         genUi.ValueLabelElement = builder.Last;
-                        UiLayoutAndFontHelper.ConfigureFixedWidthControl(genUi.ValueLabelElement, 58f, 30f);
+                        UiLayoutAndFontHelper.ConfigureFixedWidthControl(genUi.ValueLabelElement, valW, 30f);
                         if (genUi.ValueLabelElement?.text != null)
                         {
                             genUi.ValueLabelElement.text.enableWordWrapping = false;
@@ -838,21 +858,26 @@ namespace ProbablyUnifiedHotkeys
                             }
                         }, gen.WholeNumbers, "slider_" + gen.Id);
                         genUi.ControlElement = builder.Last;
-                        UiLayoutAndFontHelper.ConfigureFixedWidthControl(genUi.ControlElement, 242f, 30f);
+                        UiLayoutAndFontHelper.ConfigureFixedWidthControl(genUi.ControlElement, sliderW, 30f);
                         break;
+                    }
 
                     case OptionKind.Dropdown:
+                    {
+                        float dropW = UiLayoutAndFontHelper.GetResponsiveFormControlWidth(UiLayoutAndFontHelper.GetCurrentContainerWidth());
                         builder.AddDropdown(choicesList, currentIdx, (idx) =>
                         {
                             gen.PendingIndex = idx;
                         }, "drop_" + gen.Id);
                         genUi.ControlElement = builder.Last;
-                        UiLayoutAndFontHelper.ConfigureFixedWidthControl(genUi.ControlElement, 306f, 36f);
+                        UiLayoutAndFontHelper.ConfigureFixedWidthControl(genUi.ControlElement, dropW, 36f);
                         bool isLangDrop = string.Equals(gen.ModId, I18n.ModId, StringComparison.OrdinalIgnoreCase);
                         I18n.ApplyFontToDropdown(genUi.ControlElement, forceCjkCapableList: isLangDrop || I18n.IsChinese);
                         break;
+                    }
 
                     case OptionKind.Input:
+                    {
                         builder.AddInput(
                             I18n.Get("输入内容...", "Enter text..."),
                             currentStr,
@@ -889,7 +914,8 @@ namespace ProbablyUnifiedHotkeys
                         }
                         else
                         {
-                            UiLayoutAndFontHelper.ConfigureSearchOrLongInputLayout(genUi.ControlElement, 306f, false);
+                            float inputW = UiLayoutAndFontHelper.GetResponsiveFormControlWidth(UiLayoutAndFontHelper.GetCurrentContainerWidth());
+                            UiLayoutAndFontHelper.ConfigureSearchOrLongInputLayout(genUi.ControlElement, inputW, false);
                         }
                         if (genUi.ControlElement?.input != null)
                         {
@@ -905,6 +931,7 @@ namespace ProbablyUnifiedHotkeys
                             }
                         }
                         break;
+                    }
                 }
 
                 UiLayoutAndFontHelper.AddFixedHorizontalSpace(builder, 10f);
@@ -912,6 +939,48 @@ namespace ProbablyUnifiedHotkeys
             finally
             {
                 builder.End();
+            }
+        }
+
+        internal static void RefreshExpandedGeneralControlWidths()
+        {
+            float cw = UiLayoutAndFontHelper.GetCurrentContainerWidth();
+            float formW = UiLayoutAndFontHelper.GetResponsiveFormControlWidth(cw);
+            UiLayoutAndFontHelper.GetResponsiveSliderWidths(cw, out float valW, out float sliderW);
+
+            foreach (var kv in UiSessionState.GeneralUiMap)
+            {
+                var gen = kv.Key;
+                var genUi = kv.Value;
+                if (gen == null || genUi == null || gen.IsReadOnlyInfo) continue;
+
+                switch (gen.Kind)
+                {
+                    case OptionKind.Slider:
+                        if (genUi.ValueLabelElement != null)
+                        {
+                            UiLayoutAndFontHelper.ConfigureFixedWidthControl(genUi.ValueLabelElement, valW, 30f);
+                        }
+                        if (genUi.ControlElement != null)
+                        {
+                            UiLayoutAndFontHelper.ConfigureFixedWidthControl(genUi.ControlElement, sliderW, 30f);
+                        }
+                        break;
+                    case OptionKind.Dropdown:
+                        if (genUi.ControlElement != null)
+                        {
+                            UiLayoutAndFontHelper.ConfigureFixedWidthControl(genUi.ControlElement, formW, 36f);
+                        }
+                        break;
+                    case OptionKind.Input:
+                        bool isDebounceMs = string.Equals(gen.ModId, I18n.ModId, StringComparison.OrdinalIgnoreCase) &&
+                                            gen.Id.EndsWith(ModFeatureConfig.KeySearchDebounceMs, StringComparison.OrdinalIgnoreCase);
+                        if (!isDebounceMs && genUi.ControlElement != null)
+                        {
+                            UiLayoutAndFontHelper.ConfigureSearchOrLongInputLayout(genUi.ControlElement, formW, false);
+                        }
+                        break;
+                }
             }
         }
 
@@ -1041,7 +1110,7 @@ namespace ProbablyUnifiedHotkeys
                 if (isConflictRow)
                 {
                     builder.AddLabel(rowLabel, "cg_label_" + hotkey.Id);
-                    UiLayoutAndFontHelper.ConfigureSingleLineRowLabel(builder.Last, rowLabel, minWidth: 200f, minHeight: 30f);
+                    UiLayoutAndFontHelper.ConfigureSingleLineRowLabel(builder.Last, rowLabel, minWidth: 140f, minHeight: 30f);
 
                     builder.AddFlexibleSpace();
 
@@ -1073,7 +1142,7 @@ namespace ProbablyUnifiedHotkeys
                 {
                     builder.AddLabel(rowLabel, "label_" + hotkey.Id);
                     ui.LabelElement = builder.Last;
-                    UiLayoutAndFontHelper.ConfigureSingleLineRowLabel(ui.LabelElement, rowLabel, minWidth: 200f, minHeight: 30f);
+                    UiLayoutAndFontHelper.ConfigureSingleLineRowLabel(ui.LabelElement, rowLabel, minWidth: 140f, minHeight: 30f);
 
                     builder.AddFlexibleSpace();
 

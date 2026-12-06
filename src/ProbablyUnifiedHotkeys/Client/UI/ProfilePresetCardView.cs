@@ -48,6 +48,11 @@ namespace ProbablyUnifiedHotkeys
             UiLayoutAndFontHelper.ConfigureSingleLineRowLabel(builder.Last, hdrText, minWidth: 180f, minHeight: 24f);
             builder.End();
 
+            var profileSectionButtons = new List<UiLayoutAndFontHelper.ActionButtonGroupItem>(HotkeyProfileManager.SlotCount * 3 + 2);
+            string saveBtnLabel = I18n.Get("保存", "Save");
+            string loadBtnLabel = I18n.Get("读取", "Load");
+            string clearBtnLabel = I18n.Get("清空", "Clear");
+
             for (int slot = 0; slot < HotkeyProfileManager.SlotCount; slot++)
             {
                 int capturedSlot = slot;
@@ -62,28 +67,28 @@ namespace ProbablyUnifiedHotkeys
 
                 builder.AddFlexibleSpace();
 
-                builder.AddButton(I18n.Get("保存", "Save"), () =>
+                builder.AddButton(saveBtnLabel, () =>
                 {
                     HotkeyProfileManager.ActiveSlotIndex = capturedSlot;
                     OnSaveProfileSlotClicked(capturedSlot);
                 }, $"btn_slot_save_{capturedSlot}");
-                UiLayoutAndFontHelper.StyleActionButton(builder.Last, 78f, 36f, lrMargin: 6f, tbMargin: 2f, fontScale: 0.84f);
-                UiLayoutAndFontHelper.SyncCompactActionButton(builder.Last);
+                var slotSaveBtn = builder.Last;
+                profileSectionButtons.Add(new UiLayoutAndFontHelper.ActionButtonGroupItem(slotSaveBtn, 78f, 36f, 4f, 4f, saveBtnLabel));
 
-                builder.AddButton(I18n.Get("读取", "Load"), () =>
+                builder.AddButton(loadBtnLabel, () =>
                 {
                     HotkeyProfileManager.ActiveSlotIndex = capturedSlot;
                     OnLoadProfileSlotClicked(capturedSlot);
                 }, $"btn_slot_load_{capturedSlot}");
-                UiLayoutAndFontHelper.StyleActionButton(builder.Last, 78f, 36f, lrMargin: 6f, tbMargin: 2f, fontScale: 0.84f);
-                UiLayoutAndFontHelper.SyncCompactActionButton(builder.Last);
+                var slotLoadBtn = builder.Last;
+                profileSectionButtons.Add(new UiLayoutAndFontHelper.ActionButtonGroupItem(slotLoadBtn, 78f, 36f, 4f, 4f, loadBtnLabel));
 
-                builder.AddButton(I18n.Get("清空", "Clear"), () =>
+                builder.AddButton(clearBtnLabel, () =>
                 {
                     OnClearProfileSlotClicked(capturedSlot);
                 }, $"btn_slot_clear_{capturedSlot}");
-                UiLayoutAndFontHelper.StyleActionButton(builder.Last, 78f, 36f, lrMargin: 6f, tbMargin: 2f, fontScale: 0.84f);
-                UiLayoutAndFontHelper.SyncCompactActionButton(builder.Last);
+                var slotClearBtn = builder.Last;
+                profileSectionButtons.Add(new UiLayoutAndFontHelper.ActionButtonGroupItem(slotClearBtn, 78f, 36f, 4f, 4f, clearBtnLabel));
 
                 UiLayoutAndFontHelper.AddFixedHorizontalSpace(builder, 10f);
                 builder.End();
@@ -100,13 +105,17 @@ namespace ProbablyUnifiedHotkeys
 
             builder.AddFlexibleSpace();
 
-            builder.AddButton(I18n.Get("导出剪贴板", "Export JSON"), OnExportClipboardClicked, "btn_self_export_json");
-            UiLayoutAndFontHelper.StyleActionButton(builder.Last, 112f, 36f, lrMargin: 8f, tbMargin: 2f, fontScale: 0.84f);
-            UiLayoutAndFontHelper.SyncCompactActionButton(builder.Last);
+            string exportBtnLabel = I18n.Get("导出剪贴板", "Export JSON");
+            builder.AddButton(exportBtnLabel, OnExportClipboardClicked, "btn_self_export_json");
+            var exportBtn = builder.Last;
+            profileSectionButtons.Add(new UiLayoutAndFontHelper.ActionButtonGroupItem(exportBtn, 112f, 36f, 4f, 4f, exportBtnLabel));
 
-            builder.AddButton(I18n.Get("导入剪贴板", "Import JSON"), OnImportClipboardClicked, "btn_self_import_json");
-            UiLayoutAndFontHelper.StyleActionButton(builder.Last, 112f, 36f, lrMargin: 8f, tbMargin: 2f, fontScale: 0.84f);
-            UiLayoutAndFontHelper.SyncCompactActionButton(builder.Last);
+            string importBtnLabel = I18n.Get("导入剪贴板", "Import JSON");
+            builder.AddButton(importBtnLabel, OnImportClipboardClicked, "btn_self_import_json");
+            var importBtn = builder.Last;
+            profileSectionButtons.Add(new UiLayoutAndFontHelper.ActionButtonGroupItem(importBtn, 112f, 36f, 4f, 4f, importBtnLabel));
+
+            UiLayoutAndFontHelper.SynchronizeActionButtonGroup(profileSectionButtons.ToArray());
 
             UiLayoutAndFontHelper.AddFixedHorizontalSpace(builder, 10f);
             builder.End();
@@ -137,7 +146,7 @@ namespace ProbablyUnifiedHotkeys
         {
             if (UiSessionState.ProfileSlotCycleBtn != null)
             {
-                UiLayoutAndFontHelper.SetButtonTextFast(UiSessionState.ProfileSlotCycleBtn, HotkeyProfileManager.GetBottomCycleButtonLabel());
+                UiLayoutAndFontHelper.SetActionButtonText(UiSessionState.ProfileSlotCycleBtn, HotkeyProfileManager.GetBottomCycleButtonLabel());
                 UiLayoutAndFontHelper.ApplyButtonTextTheme(UiSessionState.ProfileSlotCycleBtn, UiLayoutAndFontHelper.GetDefaultButtonTextColor(), useDefaultTheme: true);
             }
 

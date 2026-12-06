@@ -43,7 +43,7 @@ namespace ProbablyUnifiedHotkeys
 
             if (UiSessionState.IsConflictViewActive)
             {
-                UiLayoutAndFontHelper.SetButtonTextFast(UiSessionState.ConflictToggleBtn, I18n.Get("返回完整设置", "Back to Settings"));
+                UiLayoutAndFontHelper.SetActionButtonText(UiSessionState.ConflictToggleBtn, I18n.Get("返回完整设置", "Back to Settings"));
                 UiLayoutAndFontHelper.ApplyButtonTextTheme(UiSessionState.ConflictToggleBtn, Color.white, useDefaultTheme: true);
             }
             else
@@ -51,7 +51,7 @@ namespace ProbablyUnifiedHotkeys
                 string text = UiSessionState.Conflicts.Count > 0
                     ? I18n.Format("[!] 仅看冲突 ({0} 组)", "[!] Conflicts ({0})", UiSessionState.Conflicts.Count)
                     : I18n.Get("[!] 仅看冲突", "[!] Conflicts");
-                UiLayoutAndFontHelper.SetButtonTextFast(UiSessionState.ConflictToggleBtn, text);
+                UiLayoutAndFontHelper.SetActionButtonText(UiSessionState.ConflictToggleBtn, text);
                 if (UiSessionState.Conflicts.Count > 0)
                 {
                     UiLayoutAndFontHelper.ApplyButtonTextTheme(UiSessionState.ConflictToggleBtn, ConflictDetector.ConflictColor);

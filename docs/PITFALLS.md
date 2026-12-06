@@ -48,6 +48,8 @@
   - [34. 改造件封面强制 `SetVisible(true)` 导致未配封面模组串图与网络超时卡死](#34-改造件封面强制-setvisibletrue-导致未配封面模组串图与网络超时卡死)
   - [35. 原版退回主菜单 `MainMenuWithAnalytics` 强制 1.0 秒协程空等阻塞与切场卡顿](#35-原版退回主菜单-mainmenuwithanalytics-强制-10-秒协程空等阻塞与切场卡顿)
   - [36. 第三方模组延迟本地化委托主菜单空引用击穿扫描导致选项界面回退原版及四级故障隔离](#36-第三方模组延迟本地化委托主菜单空引用击穿扫描导致选项界面回退原版及四级故障隔离)
+  - [50. 工坊模组无本地 `preview.png` 导致的双重磁盘探测、负缓存误删与云端封面预加载断链](#50-工坊模组无本地-previewpng-导致的双重磁盘探测负缓存误删与云端封面预加载断链)
+  - [51. 跨对象调用 `MonoBehaviour.StartCoroutine` 命中 `ModScanner` `threads` 权限规则](#51-跨对象调用-monobehaviourstartcoroutine-命中-modscanner-threads-权限规则)
 
 ---
 
@@ -593,3 +595,21 @@
   2. 在 Postfix 中调用 `OnAfterVanillaStandaloneApply` 彻底清空 `pendingKeys`、复位 `HasPendingChange = false` 并重拍基准快照，由 Finalizer 确保安全释放 bypass；
   3. 增加单测覆盖单键、组合键、空键解绑、空键重绑及放弃修改 5 大场景，锁死防假脏状态机。
 - **【严禁反模式 Anti-pattern】**：严禁在原版保存流程之外滞后执行配置落盘；严禁在完成保存后遗留脏标记或快照不同步。
+
+### 50. 工坊模组无本地 `preview.png` 导致的双重磁盘探测、负缓存误删与云端封面预加载断链
+- **【现象 Symptom】**：开启「优先加载本地模组封面图」后，无本地 `preview.png` 的工坊模组（实测 59 个已订阅工坊目录中 28 个无任何本地图片、3 个仅含 `preview.jpg`，合计 52.5% 无本地 `preview.png`）每次点击都会出现短暂空白，且预热阶段未提前下载云端封面。
+- **【根因 Root Cause】**：
+  1. `TryGetFastPreview` 先调用 `GetLocalPreview` 返回 `null` 后放行原版 `ModUIManager.GetPreview`，原版再次调用 `GetLocalPreview`，形成双重磁盘探测；同时若见 `previewCache[id] == null` 就执行 `Remove`，破坏了负缓存占位；
+  2. 原版仅调用了 `ModWorkshop.RequestDetails`，未监听 `ModWorkshop.OnDetailsUpdated` 并触发 `ModUIManager.DownloadPreview` 预拉取云端封面；
+  3. 固定每帧解码 2 张大尺寸本地图片（部分 `preview.png` 达 2.1~2.5 MB）会导致主菜单帧耗时尖刺，且打开面板时直接销毁预热器会中断后续预热。
+- **【解法 Remedy】**：
+  1. 对接原生 `localPreviewCache` 与 `_knownNoLocalPreviewIds`，确认无本地 `preview.png` 后单会话内不再重复探测；仅在 `ModWorkshop.OnDetailsUpdated` 到达时清理一次 `null` 占位；
+  2. 订阅 `ModWorkshop.OnDetailsUpdated`，在 `ModUIPrewarmRunner` 中按并发上限（`<= 2`）触发原生 `DownloadPreview` 预加载云端封面，并与 `EnableIdleWarmup` 解耦；
+  3. 采用 `Stopwatch` 帧时间预算（面板关闭时 `<= 2.0ms`、打开时降速至 `<= 1.0ms` 继续运行不销毁）；校验 `selectedModID == id` 后再写入 `PersistentPreviewCache`，避免串图。
+- **【严禁反模式 Anti-pattern】**：严禁在每次未命中时无条件删除原生 `previewCache` 中的 `null` 占位；严禁从 UI `Image.sprite` 反向回捞未校验 ID 的残留图像写入持久缓存。
+
+### 51. 跨对象调用 `MonoBehaviour.StartCoroutine` 命中 `ModScanner` `threads` 权限规则
+- **【现象 Symptom】**：在 `ModUIPrewarmRunner` 中调用其他 `MonoBehaviour` 实例的 `StartCoroutine`（如 `_manager.StartCoroutine(...)`）时，虽然工程未声明任何权限，但 `ScannerCheck` 静态扫描会报出 `threads` 能力告警。
+- **【根因 Root Cause】**：游戏官方 `ModScanner` 对非 `this.StartCoroutine(...)` 的跨对象协程启动调用存在静态审计规则拦截，将其判定为潜在的后台线程/协程控制能力（`threads`）。
+- **【解法 Remedy】**：将需要预下载的 `IEnumerator`（由 `ModUIManager.DownloadPreview` 返回）交由常驻宿主 `ModUIPrewarmRunner` 自身通过 `this.StartCoroutine(...)` 驱动执行，避免跨对象调用 `StartCoroutine`。
+- **【严禁反模式 Anti-pattern】**：严禁在零权限模组中对外部或第三方 `MonoBehaviour` 实例调用 `.StartCoroutine(...)`。

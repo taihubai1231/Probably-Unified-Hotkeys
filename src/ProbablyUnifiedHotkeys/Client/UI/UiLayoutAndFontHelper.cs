@@ -15,6 +15,64 @@ namespace ProbablyUnifiedHotkeys
     internal static class UiLayoutAndFontHelper
     {
         internal const float KeybindButtonWidth = 160f; // 与原版 GameOptionUIManager.KEYBIND_BUTTON_WIDTH (160f) 严格一致，严禁改动外部尺寸
+        internal const float ActionButtonMaxFontSize = 14f;
+        internal const float ActionButtonMinFontSize = 11f;
+        internal const float ActionButtonMinTbMargin = 4f;
+        internal const float SafeHeightFitRatio = 0.88f;
+        internal const float BreakpointCompactMax = 660f;
+        internal const float BreakpointWideMin = 880f;
+
+        internal enum ResponsiveWidthTier
+        {
+            Compact = 0,
+            Standard = 1,
+            Wide = 2
+        }
+
+        internal static ResponsiveWidthTier GetResponsiveWidthTier(float containerWidth)
+        {
+            if (containerWidth > 0f && containerWidth < BreakpointCompactMax)
+            {
+                return ResponsiveWidthTier.Compact;
+            }
+            if (containerWidth >= BreakpointWideMin)
+            {
+                return ResponsiveWidthTier.Wide;
+            }
+            return ResponsiveWidthTier.Standard;
+        }
+
+        internal static float GetResponsiveFormControlWidth(float containerWidth)
+        {
+            switch (GetResponsiveWidthTier(containerWidth))
+            {
+                case ResponsiveWidthTier.Compact:
+                    return 224f;
+                case ResponsiveWidthTier.Wide:
+                    return 312f;
+                default:
+                    return 264f;
+            }
+        }
+
+        internal static void GetResponsiveSliderWidths(float containerWidth, out float valueLabelWidth, out float sliderWidth)
+        {
+            switch (GetResponsiveWidthTier(containerWidth))
+            {
+                case ResponsiveWidthTier.Compact:
+                    valueLabelWidth = 48f;
+                    sliderWidth = 176f;
+                    break;
+                case ResponsiveWidthTier.Wide:
+                    valueLabelWidth = 60f;
+                    sliderWidth = 252f;
+                    break;
+                default:
+                    valueLabelWidth = 54f;
+                    sliderWidth = 210f;
+                    break;
+            }
+        }
 
         // =====================================================================
         // 1. 字体拟合度量规格与高频主题色彩缓存
@@ -208,6 +266,189 @@ namespace ProbablyUnifiedHotkeys
             }
         }
 
+        internal readonly struct ActionButtonGroupItem
+        {
+            public readonly CustomUIElement? Button;
+            public readonly float Width;
+            public readonly float Height;
+            public readonly float LrMargin;
+            public readonly float TbMargin;
+            public readonly string[]? CandidateTexts;
+
+            public ActionButtonGroupItem(
+                CustomUIElement? button,
+                float width,
+                float height = 36f,
+                float lrMargin = 4f,
+                float tbMargin = 4f,
+                params string[] candidateTexts)
+            {
+                Button = button;
+                Width = width;
+                Height = height;
+                LrMargin = lrMargin;
+                TbMargin = tbMargin;
+                CandidateTexts = candidateTexts;
+            }
+        }
+
+        internal static float ComputeResponsiveActionTargetFontSize(float containerWidth, float baseButtonFontSize, float fontScale = 0.80f)
+        {
+            float safeBase = baseButtonFontSize > 0f ? baseButtonFontSize : 18f;
+            int baseTarget = Mathf.Clamp(
+                Mathf.RoundToInt(safeBase * fontScale),
+                (int)ActionButtonMinFontSize,
+                (int)ActionButtonMaxFontSize);
+            if (containerWidth > 0f && containerWidth < 700f)
+            {
+                baseTarget = Mathf.Max((int)ActionButtonMinFontSize, baseTarget - 1);
+            }
+            return baseTarget;
+        }
+
+        internal static float GetCurrentContainerWidth()
+        {
+            if (UiSessionState.CurrentWindow?.ContentRoot != null)
+            {
+                float w = UiSessionState.CurrentWindow.ContentRoot.rect.width;
+                if (w > 0f) return w;
+            }
+            if (UiSessionState.ScrollRect?.viewport != null)
+            {
+                float w = UiSessionState.ScrollRect.viewport.rect.width;
+                if (w > 0f) return w;
+            }
+            return 0f;
+        }
+
+        internal static void SetActionButtonText(CustomUIElement? btn, string text)
+        {
+            if (btn == null) return;
+            if (btn.text == null)
+            {
+                btn.SetText(text);
+                return;
+            }
+            if (!string.Equals(btn.text.text, text, StringComparison.Ordinal))
+            {
+                btn.text.text = text;
+            }
+            EnsureButtonFontSupportsText(btn.text, text);
+            if (btn.text.enableAutoSizing) btn.text.enableAutoSizing = false;
+            btn.text.enableWordWrapping = false;
+            btn.text.overflowMode = TextOverflowModes.Ellipsis;
+        }
+
+        internal static float SynchronizeActionButtonGroup(params ActionButtonGroupItem[] items)
+        {
+            return SynchronizeActionButtonGroup(0f, items);
+        }
+
+        internal static float SynchronizeActionButtonGroup(float containerWidthOverride, params ActionButtonGroupItem[] items)
+        {
+            float containerWidth = containerWidthOverride > 0f ? containerWidthOverride : GetCurrentContainerWidth();
+            float baseSize = BaseButtonFontSize > 0f ? BaseButtonFontSize : 0f;
+            if (baseSize <= 0f && items != null)
+            {
+                for (int i = 0; i < items.Length; i++)
+                {
+                    if (items[i].Button?.text != null && items[i].Button!.text.fontSize > 0f)
+                    {
+                        baseSize = items[i].Button!.text.fontSize;
+                        break;
+                    }
+                }
+            }
+            if (baseSize <= 0f) baseSize = 18f;
+
+            float targetFontSize = ComputeResponsiveActionTargetFontSize(containerWidth, baseSize, 0.80f);
+            if (items == null || items.Length == 0)
+            {
+                return targetFontSize;
+            }
+
+            float groupFontSize = targetFontSize;
+            for (int i = 0; i < items.Length; i++)
+            {
+                var item = items[i];
+                if (item.Button == null) continue;
+
+                StyleActionButton(item.Button, item.Width, item.Height, item.LrMargin, item.TbMargin, 0.80f);
+                var tmp = item.Button.text;
+                if (tmp == null) continue;
+
+                float effectiveTb = (item.Height > 0f && item.Height <= 42f)
+                    ? Mathf.Max(item.TbMargin, ActionButtonMinTbMargin)
+                    : item.TbMargin;
+                float availWidth = Mathf.Max(20f, item.Width - item.LrMargin * 2f - 4f);
+                float availHeight = item.Height > 0f ? Mathf.Max(14f, item.Height - effectiveTb * 2f) : 40f;
+
+                if (!string.IsNullOrEmpty(tmp.text))
+                {
+                    EnsureButtonFontSupportsText(tmp, tmp.text);
+                    float fit = ComputeFittedIntegerFontSize(tmp, tmp.text, availWidth, availHeight, targetFontSize, ActionButtonMinFontSize);
+                    if (fit < groupFontSize) groupFontSize = fit;
+                }
+
+                if (item.CandidateTexts != null)
+                {
+                    for (int c = 0; c < item.CandidateTexts.Length; c++)
+                    {
+                        string cand = item.CandidateTexts[c];
+                        if (string.IsNullOrEmpty(cand)) continue;
+                        EnsureButtonFontSupportsText(tmp, cand);
+                        float fit = ComputeFittedIntegerFontSize(tmp, cand, availWidth, availHeight, targetFontSize, ActionButtonMinFontSize);
+                        if (fit < groupFontSize) groupFontSize = fit;
+                    }
+                }
+            }
+
+            for (int i = 0; i < items.Length; i++)
+            {
+                var tmp = items[i].Button?.text;
+                if (tmp == null) continue;
+                tmp.enableAutoSizing = false;
+                tmp.enableWordWrapping = false;
+                tmp.overflowMode = TextOverflowModes.Ellipsis;
+                if (!Mathf.Approximately(tmp.fontSize, groupFontSize))
+                {
+                    tmp.fontSize = groupFontSize;
+                }
+            }
+
+            return groupFontSize;
+        }
+
+        private static void EnsureButtonFontSupportsText(TextMeshProUGUI tmp, string? text)
+        {
+            if (tmp.font == null)
+            {
+                if (ActiveButtonFont != null)
+                {
+                    tmp.font = ActiveButtonFont;
+                }
+                else
+                {
+                    I18n.ApplyFontIfRuntime(tmp, text);
+                }
+            }
+            if (!string.IsNullOrEmpty(text) && tmp.font != null && !tmp.font.HasCharacters(text))
+            {
+                if (ActiveButtonFont != null && ActiveButtonFont.HasCharacters(text))
+                {
+                    tmp.font = ActiveButtonFont;
+                }
+                else if (FontLoader.Instance != null && FontLoader.Instance.simplifiedChineseFont != null)
+                {
+                    tmp.font = FontLoader.Instance.simplifiedChineseFont;
+                }
+                else
+                {
+                    I18n.ApplyFontIfRuntime(tmp, text);
+                }
+            }
+        }
+
         internal static void SetButtonTextFast(CustomUIElement? btn, string value)
         {
             if (btn == null) return;
@@ -217,10 +458,7 @@ namespace ProbablyUnifiedHotkeys
                 return;
             }
 
-            if (ActiveButtonFont != null && btn.text.font != ActiveButtonFont)
-            {
-                btn.text.font = ActiveButtonFont;
-            }
+            EnsureButtonFontSupportsText(btn.text, value);
 
             if (btn.text.enableAutoSizing)
             {
@@ -263,57 +501,38 @@ namespace ProbablyUnifiedHotkeys
                 {
                     AvailWidth = Mathf.Max(20f, w - 12f),
                     AvailHeight = Mathf.Max(18f, btnHeight - vPad),
-                    MaxFontSize = targetSize > 0f ? targetSize : 15f,
-                    MinFontSize = 8.5f
+                    MaxFontSize = Mathf.Round(targetSize > 0f ? targetSize : 15f),
+                    MinFontSize = 9f
                 };
                 ButtonFitSpecCache[cacheKey] = spec;
             }
             ApplySinglePassFontSize(btn.text, value, spec);
         }
 
-        internal static void ApplySinglePassFontSize(TextMeshProUGUI tmp, string? text, ButtonFitSpec spec)
+        private static float ComputeFittedIntegerFontSize(TextMeshProUGUI tmp, string? text, float availWidth, float availHeight, float maxFontSize, float minFontSize)
         {
-            if (tmp.enableAutoSizing)
-            {
-                tmp.enableAutoSizing = false;
-            }
-            if (ActiveButtonFont != null && tmp.font != ActiveButtonFont)
-            {
-                tmp.font = ActiveButtonFont;
-            }
+            float maxInt = Mathf.Max(1f, Mathf.Round(maxFontSize));
+            float minInt = Mathf.Max(1f, Mathf.Ceil(minFontSize));
+            if (minInt > maxInt) minInt = maxInt;
 
-            if (string.IsNullOrEmpty(text))
-            {
-                if (!Mathf.Approximately(tmp.fontSize, spec.MaxFontSize))
-                {
-                    tmp.fontSize = spec.MaxFontSize;
-                }
-                return;
-            }
-
+            if (string.IsNullOrEmpty(text)) return maxInt;
             int fontId = tmp.font != null ? tmp.font.GetInstanceID() : 0;
-            if (fontId == 0)
-            {
-                if (!Mathf.Approximately(tmp.fontSize, spec.MaxFontSize))
-                {
-                    tmp.fontSize = spec.MaxFontSize;
-                }
-                return;
-            }
+            if (fontId == 0) return maxInt;
 
-            int widthTenths = Mathf.RoundToInt(spec.AvailWidth * 10f);
-            int heightTenths = Mathf.RoundToInt(spec.AvailHeight * 10f);
-            int maxSizeTenths = Mathf.RoundToInt(spec.MaxFontSize * 10f);
+            int widthTenths = Mathf.RoundToInt(availWidth * 10f);
+            int heightTenths = Mathf.RoundToInt(availHeight * 10f);
+            int maxSizeTenths = Mathf.RoundToInt(maxInt * 10f);
             var key = (fontId, widthTenths, heightTenths, maxSizeTenths, text!);
 
             if (!FittedFontSizeCache.TryGetValue(key, out float fitted))
             {
-                float safeWidth = spec.AvailWidth > 0f ? spec.AvailWidth * 0.94f : float.PositiveInfinity;
-                float safeHeight = spec.AvailHeight > 0f ? spec.AvailHeight * 0.88f : float.PositiveInfinity;
+                float safeWidth = availWidth > 0f ? availWidth * 0.94f : float.PositiveInfinity;
+                float safeHeight = availHeight > 0f ? availHeight * SafeHeightFitRatio : float.PositiveInfinity;
 
-                tmp.fontSize = spec.MaxFontSize;
+                float prevFontSize = tmp.fontSize;
+                tmp.fontSize = maxInt;
                 Vector2 pref = tmp.GetPreferredValues(text, float.PositiveInfinity, float.PositiveInfinity);
-                fitted = spec.MaxFontSize;
+                fitted = maxInt;
 
                 float scaleX = (safeWidth < float.PositiveInfinity && pref.x > safeWidth && pref.x > 0.01f) ? (safeWidth / pref.x) : 1f;
                 float scaleY = (safeHeight < float.PositiveInfinity && pref.y > safeHeight && pref.y > 0.01f) ? (safeHeight / pref.y) : 1f;
@@ -321,8 +540,8 @@ namespace ProbablyUnifiedHotkeys
 
                 if (scale < 1f)
                 {
-                    float scaled = Mathf.Floor((spec.MaxFontSize * scale) * 10f) / 10f;
-                    fitted = Mathf.Max(spec.MinFontSize, Mathf.Min(spec.MaxFontSize, scaled));
+                    float scaled = Mathf.Floor(maxInt * scale);
+                    fitted = Mathf.Max(minInt, Mathf.Min(maxInt, scaled));
 
                     tmp.fontSize = fitted;
                     Vector2 verify = tmp.GetPreferredValues(text, float.PositiveInfinity, float.PositiveInfinity);
@@ -331,20 +550,68 @@ namespace ProbablyUnifiedHotkeys
                     {
                         float rx = (safeWidth < float.PositiveInfinity && verify.x > safeWidth && verify.x > 0.01f) ? (safeWidth / verify.x) : 1f;
                         float ry = (safeHeight < float.PositiveInfinity && verify.y > safeHeight && verify.y > 0.01f) ? (safeHeight / verify.y) : 1f;
-                        float refined = Mathf.Floor((fitted * Mathf.Min(rx, ry) * 0.98f) * 10f) / 10f;
-                        fitted = Mathf.Max(spec.MinFontSize, Mathf.Min(fitted, refined));
+                        float refined = Mathf.Floor(fitted * Mathf.Min(rx, ry) * 0.98f);
+                        fitted = Mathf.Max(minInt, Mathf.Min(fitted, refined));
                     }
                 }
+                tmp.fontSize = prevFontSize;
                 if (FittedFontSizeCache.Count >= 2048)
                 {
                     FittedFontSizeCache.Clear();
                 }
                 FittedFontSizeCache[key] = fitted;
             }
+            return fitted;
+        }
 
+        internal static void ApplySinglePassFontSize(TextMeshProUGUI tmp, string? text, ButtonFitSpec spec)
+        {
+            if (tmp.enableAutoSizing)
+            {
+                tmp.enableAutoSizing = false;
+            }
+            EnsureButtonFontSupportsText(tmp, text);
+
+            float fitted = ComputeFittedIntegerFontSize(tmp, text, spec.AvailWidth, spec.AvailHeight, spec.MaxFontSize, spec.MinFontSize);
             if (!Mathf.Approximately(tmp.fontSize, fitted))
             {
                 tmp.fontSize = fitted;
+            }
+        }
+
+        private static void LockButtonLayoutDimensions(CustomUIElement btn, float width, float height)
+        {
+            btn.SetFixedWidth(width);
+            if (height > 0f)
+            {
+                btn.SetPreferredSize(width, height);
+            }
+            btn.SetFlexible(0f, 0f);
+
+            if (btn.root != null)
+            {
+                var csf = btn.root.GetComponent<ContentSizeFitter>();
+                if (csf != null && csf.enabled)
+                {
+                    csf.enabled = false;
+                }
+
+                var le = btn.root.GetComponent<LayoutElement>() ?? btn.root.AddComponent<LayoutElement>();
+                le.layoutPriority = 100;
+                le.minWidth = width;
+                le.preferredWidth = width;
+                le.flexibleWidth = 0f;
+                if (height > 0f)
+                {
+                    le.minHeight = height;
+                    le.preferredHeight = height;
+                    le.flexibleHeight = 0f;
+                }
+
+                if (btn.root.transform is RectTransform rt)
+                {
+                    rt.sizeDelta = height > 0f ? new Vector2(width, height) : new Vector2(width, rt.sizeDelta.y);
+                }
             }
         }
 
@@ -357,24 +624,30 @@ namespace ProbablyUnifiedHotkeys
                 hlg.padding = new RectOffset(lrPad, lrPad, tbPad, tbPad);
                 hlg.childControlWidth = true;
                 hlg.childControlHeight = true;
-                if (forceExpandChild)
-                {
-                    hlg.childForceExpandWidth = true;
-                    hlg.childForceExpandHeight = true;
-                }
+                hlg.childForceExpandWidth = false;
+                hlg.childForceExpandHeight = false;
+            }
+
+            if (forceExpandChild && btn.text != null && btn.text.gameObject != btn.root)
+            {
+                var textLe = btn.text.gameObject.GetComponent<LayoutElement>() ?? btn.text.gameObject.AddComponent<LayoutElement>();
+                textLe.minWidth = 0f;
+                textLe.minHeight = 0f;
+                textLe.flexibleWidth = 1f;
+                textLe.flexibleHeight = 1f;
             }
         }
 
         internal static void StyleButtonTypography(CustomUIElement? btn, float lrMargin, float tbMargin, float fontScale, float buttonWidth = -1f, float buttonHeight = -1f, bool allowAutoShrink = false)
         {
             if (btn == null || btn.text == null) return;
-            if (ActiveButtonFont != null && btn.text.font != ActiveButtonFont)
-            {
-                btn.text.font = ActiveButtonFont;
-            }
+            EnsureButtonFontSupportsText(btn.text, btn.text.text);
 
             float baseSize = BaseButtonFontSize > 0f ? BaseButtonFontSize : btn.text.fontSize;
-            float targetSize = Mathf.Max(11f, Mathf.Round(baseSize * fontScale * 10f) / 10f);
+            bool isCompactHeight = buttonHeight > 0f && buttonHeight <= 42f;
+            float targetSize = isCompactHeight
+                ? ComputeResponsiveActionTargetFontSize(GetCurrentContainerWidth(), baseSize, fontScale)
+                : Mathf.Max(ActionButtonMinFontSize, Mathf.Round(baseSize * fontScale));
 
             // 若显式指定了按钮高度（由 SetButtonLayoutPadding 负责外框内边距），避免叠加 TMP margin 导致二次压缩
             if (buttonHeight > 0f)
@@ -389,42 +662,20 @@ namespace ProbablyUnifiedHotkeys
             btn.text.alignment = TextAlignmentOptions.Center;
             btn.text.enableAutoSizing = false;
             btn.text.enableWordWrapping = false;
-            btn.text.overflowMode = (buttonHeight > 0f && buttonHeight <= 42f)
-                ? TextOverflowModes.Truncate
-                : TextOverflowModes.Ellipsis;
-
-            if (allowAutoShrink && buttonWidth > 0f)
-            {
-                float availHeight = buttonHeight > 0f
-                    ? Mathf.Max(14f, buttonHeight - tbMargin * 2f - 2f)
-                    : 40f;
-                var spec = new ButtonFitSpec
-                {
-                    AvailWidth = Mathf.Max(20f, buttonWidth - lrMargin * 2f - 4f),
-                    AvailHeight = availHeight,
-                    MaxFontSize = targetSize,
-                    MinFontSize = (buttonHeight > 0f && buttonHeight <= 42f) ? 9.5f : 10.5f
-                };
-                int cacheKey = btn.root != null ? btn.root.GetInstanceID() : btn.GetHashCode();
-                ButtonFitSpecCache[cacheKey] = spec;
-                ApplySinglePassFontSize(btn.text, btn.text.text, spec);
-            }
-            else
-            {
-                btn.text.fontSize = targetSize;
-            }
+            btn.text.overflowMode = TextOverflowModes.Ellipsis;
+            btn.text.fontSize = targetSize;
         }
 
         internal static void StyleNativeWidthButton(CustomUIElement? btn, float width)
         {
             if (btn == null) return;
-            btn.SetFixedWidth(width);
+            var existingLe = btn.root != null ? btn.root.GetComponent<LayoutElement>() : null;
+            float nativeHeight = (existingLe != null && existingLe.preferredHeight > 0f) ? existingLe.preferredHeight : 0f;
+            LockButtonLayoutDimensions(btn, width, nativeHeight);
+
             if (btn.text != null)
             {
-                if (ActiveButtonFont != null && btn.text.font != ActiveButtonFont)
-                {
-                    btn.text.font = ActiveButtonFont;
-                }
+                EnsureButtonFontSupportsText(btn.text, btn.text.text);
 
                 float targetSize = BaseButtonFontSize > 0f ? BaseButtonFontSize : btn.text.fontSize;
                 btn.text.margin = new Vector4(2f, 0f, 2f, 0f);
@@ -447,8 +698,8 @@ namespace ProbablyUnifiedHotkeys
                 {
                     AvailWidth = availWidth,
                     AvailHeight = availHeight,
-                    MaxFontSize = targetSize > 0f ? targetSize : 15f,
-                    MinFontSize = 8.5f
+                    MaxFontSize = Mathf.Round(targetSize > 0f ? targetSize : 15f),
+                    MinFontSize = 9f
                 };
                 int cacheKey = btn.root != null ? btn.root.GetInstanceID() : btn.GetHashCode();
                 ButtonFitSpecCache[cacheKey] = spec;
@@ -461,30 +712,24 @@ namespace ProbablyUnifiedHotkeys
             StyleNativeWidthButton(btn, KeybindButtonWidth);
         }
 
-        internal static void StyleActionButton(CustomUIElement? btn, float width, float height, float lrMargin = 10f, float tbMargin = 2f, float fontScale = 0.88f)
+        internal static void StyleActionButton(CustomUIElement? btn, float width, float height, float lrMargin = 4f, float tbMargin = 4f, float fontScale = 0.80f)
         {
             if (btn == null) return;
-            btn.SetFixedWidth(width);
-            btn.SetPreferredSize(width, height);
-            btn.SetFlexible(0f, 0f);
-            SetButtonLayoutPadding(btn, Mathf.RoundToInt(lrMargin), Mathf.RoundToInt(tbMargin), forceExpandChild: true);
-            StyleButtonTypography(btn, lrMargin, tbMargin, fontScale, width, height, allowAutoShrink: true);
+            float effectiveTb = (height > 0f && height <= 42f) ? Mathf.Max(tbMargin, ActionButtonMinTbMargin) : tbMargin;
+            LockButtonLayoutDimensions(btn, width, height);
+            SetButtonLayoutPadding(btn, Mathf.RoundToInt(lrMargin), Mathf.RoundToInt(effectiveTb), forceExpandChild: true);
+            StyleButtonTypography(btn, lrMargin, effectiveTb, fontScale, width, height, allowAutoShrink: false);
         }
 
         internal static void StyleFoldButton(CustomUIElement? btn, float size)
         {
             if (btn == null) return;
-            btn.SetFixedWidth(size);
-            btn.SetPreferredSize(size, size);
-            btn.SetFlexible(0f, 0f);
+            LockButtonLayoutDimensions(btn, size, size);
             // 清空 Meta_Button 默认 (16,16,4,4) 内边距，避免 36px 方形折叠按钮内部 TextRectWidth 被压扁
             SetButtonLayoutPadding(btn, 0, 0, forceExpandChild: true);
             if (btn.text != null)
             {
-                if (ActiveButtonFont != null && btn.text.font != ActiveButtonFont)
-                {
-                    btn.text.font = ActiveButtonFont;
-                }
+                EnsureButtonFontSupportsText(btn.text, btn.text.text);
                 float baseSize = BaseButtonFontSize > 0f ? BaseButtonFontSize : btn.text.fontSize;
                 btn.text.enableAutoSizing = false;
                 btn.text.enableWordWrapping = false;
@@ -498,10 +743,7 @@ namespace ProbablyUnifiedHotkeys
         internal static void SyncCompactActionButton(CustomUIElement? btn)
         {
             if (btn?.text == null) return;
-            if (ActiveButtonFont != null && btn.text.font != ActiveButtonFont)
-            {
-                btn.text.font = ActiveButtonFont;
-            }
+            EnsureButtonFontSupportsText(btn.text, btn.text.text);
             int cacheKey = btn.root != null ? btn.root.GetInstanceID() : btn.GetHashCode();
             if (ButtonFitSpecCache.TryGetValue(cacheKey, out ButtonFitSpec spec))
             {
@@ -511,18 +753,12 @@ namespace ProbablyUnifiedHotkeys
 
         internal static void SyncActionButtonsAfterShow(Action? onRefreshProfileButtons = null, Action? onUpdateConflictToggle = null, Action? onUpdateDiagnosticToggle = null)
         {
-            if (I18n.IsChinese && FontLoader.Instance != null && FontLoader.Instance.simplifiedChineseFont != null)
-            {
-                ActiveButtonFont = FontLoader.Instance.simplifiedChineseFont;
-            }
-            else if (UiSessionState.ExpandToggleBtn?.text?.font != null)
+            if (UiSessionState.ExpandToggleBtn?.text?.font != null)
             {
                 ActiveButtonFont = UiSessionState.ExpandToggleBtn.text.font;
             }
 
-            SyncCompactActionButton(UiSessionState.ConflictToggleBtn);
-            SyncCompactActionButton(UiSessionState.ExpandToggleBtn);
-            SyncCompactActionButton(UiSessionState.DiagnosticToggleBtn);
+            TopSearchAndActionBar.SynchronizeTopActionButtons();
             SyncCompactActionButton(UiSessionState.ProfileSlotCycleBtn);
             SyncCompactActionButton(UiSessionState.ProfileSaveBtn);
             SyncCompactActionButton(UiSessionState.ProfileLoadBtn);
@@ -534,7 +770,10 @@ namespace ProbablyUnifiedHotkeys
             {
                 var vc = UiSessionState.VanillaCards[i];
                 StyleFoldButton(vc.FoldArrowElement, 36f);
-                if (vc.IsExpanded) SyncCompactActionButton(vc.ResetButtonElement);
+                if (vc.IsExpanded && vc.ResetButtonElement != null)
+                {
+                    SynchronizeActionButtonGroup(new ActionButtonGroupItem(vc.ResetButtonElement, 104f, 36f, 4f, 4f, I18n.Get("恢复默认", "Reset")));
+                }
             }
 
             for (int i = 0; i < UiSessionState.ModGroups.Count; i++)
@@ -543,7 +782,10 @@ namespace ProbablyUnifiedHotkeys
                 if (UiSessionState.TryGetCardParts(mg, out var parts))
                 {
                     StyleFoldButton(parts.FoldArrowElement, 36f);
-                    if (mg.IsExpanded) SyncCompactActionButton(parts.ResetButtonElement);
+                    if (mg.IsExpanded && parts.ResetButtonElement != null)
+                    {
+                        SynchronizeActionButtonGroup(new ActionButtonGroupItem(parts.ResetButtonElement, 104f, 36f, 4f, 4f, I18n.Get("恢复默认", "Reset")));
+                    }
                 }
             }
 
@@ -703,6 +945,8 @@ namespace ProbablyUnifiedHotkeys
             {
                 hlg.childControlWidth = true;
                 hlg.childForceExpandWidth = false;
+                hlg.childControlHeight = true;
+                hlg.childForceExpandHeight = false;
             }
             var le = rowObj.GetComponent<LayoutElement>() ?? rowObj.AddComponent<LayoutElement>();
             le.flexibleWidth = 1f;

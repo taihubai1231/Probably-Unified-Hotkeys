@@ -170,3 +170,14 @@
   5. **方案预设快照协议无损扩充**：
      - 在 `puh_profile_v1` 顶层增加可选 `sortMode` 与 `cardOrder` 字段，导入旧版预设时自动优雅缺省，保持无缝向下兼容。
 - **决策理由**：在坚守官方零权限与原版 UI 尺寸保护的前提下，将界面布局、按键规则与排序选择权交由玩家自主决定，并建立严格的事务与脏状态状态机，避免误触未保存提示。
+
+---
+
+## ADR-014: v1.5.1 改造件封面双通道预加载与帧时间预算机制
+- **决策状态**：已拍板并强制执行
+- **决策背景**：实盘普查 59 个工坊模组显示仅 28 个含 `preview.png`（最大单图达 2.50 MB），其余 31 个依赖 `preview.jpg` 或 Steam 云端 UGC 预览图。旧版 `enable_mods_preview_cache` 仅预热本地图且固定每帧解码 2 张，既无法覆盖半数以上无本地图模组，又易造成主菜单掉帧、重复磁盘探测及关闭开关后缓存残留。
+- **决策内容**：
+  1. **零权限双通道预加载**：复用原生 `ModUIManager.localPreviewCache`、`previewCache` 与 `ModWorkshop.OnDetailsUpdated`，本地 `preview.png` 与工坊云端封面均纳入后台预加载，不引入 `System.IO` 或 `UnityWebRequest` 调用；
+  2. **帧时间预算限流**：`ModUIPrewarmRunner` 改用 `Stopwatch` 帧预算制（面板关闭 `<= 2.0ms`，打开降速至 `<= 1.0ms` 继续运行不销毁），云端下载并发上限为 `2`，由宿主自身 `this.StartCoroutine` 驱动以符合 `ModScanner` 零权限要求；
+  3. **负缓存与防串图隔离**：引入 `_knownNoLocalPreviewIds` 消除重复磁盘探测；写入 `PersistentPreviewCache` 前校验 `selectedModID == id`；关闭 `enable_mods_preview_cache` 时立即清空持久缓存与负缓存，还原原版行为。
+- **决策理由**：在严格保持 `0 Capabilities / Refused=False` 的前提下，兼顾本地封面与云端封面的加载速度、主线程帧率稳定性及开关可逆性。

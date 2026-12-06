@@ -10,7 +10,7 @@ namespace ProbablyUnifiedHotkeys
     public sealed class ProfileSnapshot
     {
         public string Schema { get; set; } = string.Empty;
-        public string Version { get; set; } = "1.5.1";
+        public string Version { get; set; } = "1.5.2";
         public string Name { get; set; } = string.Empty;
         public string Timestamp { get; set; } = string.Empty;
         public Dictionary<string, string> Hotkeys { get; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -394,7 +394,7 @@ namespace ProbablyUnifiedHotkeys
             var sb = new StringBuilder(4096);
             sb.Append('{');
             AppendJsonKeyVal(sb, "schema", SchemaId, first: true);
-            AppendJsonKeyVal(sb, "version", "1.5.1", first: false);
+            AppendJsonKeyVal(sb, "version", "1.5.2", first: false);
             AppendJsonKeyVal(sb, "name", profileName ?? "Custom", first: false);
             AppendJsonKeyVal(sb, "timestamp", timestamp, first: false);
 
@@ -555,7 +555,7 @@ namespace ProbablyUnifiedHotkeys
             var sb = new StringBuilder(4096);
             sb.Append('{');
             AppendJsonKeyVal(sb, "schema", string.IsNullOrEmpty(snapshot.Schema) ? SchemaId : snapshot.Schema, first: true);
-            AppendJsonKeyVal(sb, "version", string.IsNullOrEmpty(snapshot.Version) ? "1.5.1" : snapshot.Version, first: false);
+            AppendJsonKeyVal(sb, "version", string.IsNullOrEmpty(snapshot.Version) ? "1.5.2" : snapshot.Version, first: false);
             AppendJsonKeyVal(sb, "name", snapshot.Name ?? "Custom", first: false);
             AppendJsonKeyVal(sb, "timestamp", snapshot.Timestamp ?? string.Empty, first: false);
 

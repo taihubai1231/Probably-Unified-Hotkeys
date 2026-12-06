@@ -238,3 +238,14 @@ flowchart TD
 7. **「模组独立界面」三明治拦截与白名单机制**：
    - **痛点根因**：第三方模组通过默认 `Priority.Normal` 的 `OpenUI` 补丁或 `KeyBindHelper.Define` 伪装注入，绕过常规外部程序集检查，混入原版选项页。
    - **闭环解法**：建立 17 个固定原版按键加 `toolbox_slot_` 前缀的硬核白名单；采用三明治补丁（`[Priority.Last] Prefix` 备份过滤、`[Priority.First] Postfix` 记录合法原版节点、`[Priority.Last] Postfix` 隐藏所有外来注入节点、`Finalizer` 兜底恢复），彻底保障原版界面纯净。
+
+---
+
+## 十、 v1.5.1 改造件封面双通道预加载与帧预算风险闭环
+
+1. **无本地 `preview.png` 模组双重磁盘探测与云端封面断链**：
+   - **痛点根因**：约半数工坊模组未随包附带 `preview.png`；旧版逻辑每次点击触发两次 `GetLocalPreview` 并误删原版 `null` 负缓存，且未监听 `ModWorkshop.OnDetailsUpdated` 预下载云端封面。
+   - **闭环解法**：引入 `_knownNoLocalPreviewIds` 记录无本地图模组，仅在 `OnDetailsUpdated` 到达时清理一次 `null` 占位；在 `ModUIPrewarmRunner` 中限流并发（`<= 2`）预下载云端封面并镜像至 `PersistentPreviewCache`。
+2. **主线程大图同步解码掉帧与 `StartCoroutine` 零权限门禁**：
+   - **痛点根因**：多张 2MB 以上 `preview.png` 同帧同步解码会引发帧率波动；跨对象调用 `_manager.StartCoroutine` 会命中 `ModScanner` 的 `threads` 权限告警。
+   - **闭环解法**：改用 `Stopwatch` 帧时间预算（`2.0ms / 1.0ms`），面板打开时降速继续运行不销毁；由常驻宿主 `ModUIPrewarmRunner` 自身 `this.StartCoroutine` 驱动下载协程，保持 `0 Capabilities / Refused=False`。

@@ -139,6 +139,11 @@ namespace ProbablyUnifiedHotkeys
         public static event Action? HideOwnCoverToggled;
 
         /// <summary>
+        /// 改造件封面缓存开关变动事件。
+        /// </summary>
+        public static event Action<bool>? ModsPreviewCacheToggled;
+
+        /// <summary>
         /// 性能补丁重置广播事件（兼容保留）。
         /// </summary>
         public static event Action? PerformancePatchesToggled;
@@ -164,6 +169,7 @@ namespace ProbablyUnifiedHotkeys
         internal static bool? OverrideShowDisplayFilterDropdownForTests { get; set; }
         internal static bool? OverrideShowConflictViewButtonForTests { get; set; }
         internal static bool? OverrideShowExpandAllButtonForTests { get; set; }
+        internal static bool? OverrideEnableModsPreviewCacheForTests { get; set; }
 
         static ModFeatureConfig()
         {
@@ -394,7 +400,7 @@ namespace ProbablyUnifiedHotkeys
 
         public static bool HideOwnCoverInModsPanel => _entryHideOwnCoverInModsPanel?.Value ?? true;
         public static bool EnableModsRowPool => _entryEnableModsRowPool?.Value ?? true;
-        public static bool EnableModsPreviewCache => _entryEnableModsPreviewCache?.Value ?? true;
+        public static bool EnableModsPreviewCache => OverrideEnableModsPreviewCacheForTests ?? (_entryEnableModsPreviewCache?.Value ?? true);
         public static bool EnableConflictScannerCache => _entryEnableConflictScannerCache?.Value ?? true;
 
         public static bool IsConflictScannerModEnabled()
@@ -473,6 +479,7 @@ namespace ProbablyUnifiedHotkeys
             OverrideShowDisplayFilterDropdownForTests = null;
             OverrideShowConflictViewButtonForTests = null;
             OverrideShowExpandAllButtonForTests = null;
+            OverrideEnableModsPreviewCacheForTests = null;
         }
 
         public static void EnsureRegistered()
@@ -771,7 +778,11 @@ namespace ProbablyUnifiedHotkeys
                 () => BilingualText.Get(
                     "跨界面缓存模组封面并优先读取本地图片，减少封面加载等待。",
                     "Caches mod covers and prefers local images to speed up preview loading."),
-                onChanged: _ => FeatureConfigChanged?.Invoke()
+                onChanged: entry =>
+                {
+                    ModsPreviewCacheToggled?.Invoke(entry.Value);
+                    FeatureConfigChanged?.Invoke();
+                }
             );
 
             if (IsConflictScannerModEnabled())

@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Text;
@@ -31,7 +32,9 @@ namespace ProbablyUnifiedHotkeys
             "Radius", "Distance", "Font", "FontSize", "IconSize", "Threshold", "Volume", "Weight",
             "Multiplier", "Factor", "Offset", "Padding", "Margin", "Spacing", "Rows", "Cols", "Columns",
             "PerPage", "PageSize", "Seconds", "Minutes", "Hours", "Ms", "Retry", "Retries", "Timeout",
-            "SlotCount", "Capacity", "Quality", "MaxItems"
+            "SlotCount", "Capacity", "Quality", "MaxItems",
+            "Period", "Periods", "Week", "Weeks", "Cycle", "Cycles", "Gap", "Gaps",
+            "Cap", "Caps", "Markup", "Budget", "Credits", "Ratio", "Chance", "Probability"
         };
 
         private static readonly string[] ChineseHotkeyKeywords =
@@ -538,14 +541,14 @@ namespace ProbablyUnifiedHotkeys
                 {
                     foreach (var hk in extra.Hotkeys)
                     {
-                        if (!ContainsHotkey(existing, hk.Id, hk.DisplayName))
+                        if (!ContainsHotkey(existing, hk.Id, hk.DisplayName, hk.Section))
                         {
                             existing.Hotkeys.Add(hk);
                         }
                     }
                     foreach (var gen in extra.GeneralSettings)
                     {
-                        if (!ContainsGeneral(existing, gen.Id, gen.DisplayName))
+                        if (!ContainsGeneral(existing, gen.Id, gen.DisplayName, gen.Section))
                         {
                             existing.GeneralSettings.Add(gen);
                         }
@@ -847,7 +850,7 @@ namespace ProbablyUnifiedHotkeys
                 // 将探测到的按键直接并入主设置面板的可改键列表（通过底层 Input 拦截实时接管改键）
                 foreach (var probedHk in filteredEntries)
                 {
-                    if (!ContainsHotkey(existingGroup, probedHk.Id, probedHk.DisplayName))
+                    if (!ContainsHotkey(existingGroup, probedHk.Id, probedHk.DisplayName, probedHk.Section))
                     {
                         existingGroup.Hotkeys.Add(probedHk);
                     }
@@ -1068,7 +1071,7 @@ namespace ProbablyUnifiedHotkeys
                         var hotkey = CreateHotkeyFromConfigEntry(group, entry, canonicalId, label, tooltip, rawSection, sectionLabel);
                         if (hotkey != null)
                         {
-                            if (!ContainsHotkey(group, hotkey.Id, hotkey.DisplayName))
+                            if (!ContainsHotkey(group, hotkey.Id, hotkey.DisplayName, hotkey.Section))
                             {
                                 group.Hotkeys.Add(hotkey);
                             }
@@ -1085,10 +1088,15 @@ namespace ProbablyUnifiedHotkeys
                     }
                     else
                     {
+                        if (!isForced && ComboKeyStore.IsExplicitlyUnbound(canonicalId))
+                        {
+                            ComboKeyStore.SetExplicitlyUnbound(canonicalId, false);
+                        }
+
                         var general = CreateGeneralFromConfigEntry(group, entry, label, tooltip, rawSection, sectionLabel);
                         if (general != null)
                         {
-                            if (!ContainsGeneral(group, general.Id, general.DisplayName))
+                            if (!ContainsGeneral(group, general.Id, general.DisplayName, general.Section))
                             {
                                 group.GeneralSettings.Add(general);
                             }
@@ -1279,7 +1287,17 @@ namespace ProbablyUnifiedHotkeys
             "dream_dust_automation",
             "lemocuber_probablymultiplayer",
             "yu_module_sort",
-            "modding-knowledge-base"
+            "modding-knowledge-base",
+            "scalper-report",
+            "smart_storage_tabs",
+            "local.better-box-selection",
+            "perf.shop-optimizer",
+            "better-cashier",
+            "radio_14_tapes_mod",
+            "restart",
+            "local.late-game-performance",
+            "dda_vce_automation_compat",
+            "blender_auto_blend"
         };
 
         private static ModScanReport BuildModScanReport(
@@ -1483,18 +1501,56 @@ namespace ProbablyUnifiedHotkeys
             return created;
         }
 
-        private static bool ContainsHotkey(ModOptionGroup group, string entryId, string displayName)
+        private static bool IsDuplicateGroupEntry(
+            string existingId,
+            string existingDisplayName,
+            string existingSection,
+            string entryId,
+            string displayName,
+            string section,
+            string modId)
+        {
+            if (string.Equals(existingId, entryId, StringComparison.OrdinalIgnoreCase) ||
+                existingId.EndsWith("." + entryId, StringComparison.OrdinalIgnoreCase) ||
+                entryId.EndsWith("." + existingId, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (string.IsNullOrEmpty(displayName) ||
+                !string.Equals(existingDisplayName.Trim(), displayName.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            string normExistingSec = (existingSection ?? string.Empty).Trim();
+            string normNewSec = (section ?? string.Empty).Trim();
+            if (!string.IsNullOrEmpty(normExistingSec) &&
+                !string.IsNullOrEmpty(normNewSec) &&
+                !string.Equals(normExistingSec, normNewSec, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            // 同模组下两个明确不同的 ModConfig 键（均带 "<modId>." 前缀）绝不因 DisplayName 相同而互相吞并
+            if (!string.IsNullOrEmpty(modId))
+            {
+                string prefix = modId + ".";
+                if (existingId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+                    entryId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool ContainsHotkey(ModOptionGroup group, string entryId, string displayName, string section = "")
         {
             foreach (var h in group.Hotkeys)
             {
-                if (string.Equals(h.Id, entryId, StringComparison.OrdinalIgnoreCase) ||
-                    h.Id.EndsWith("." + entryId, StringComparison.OrdinalIgnoreCase) ||
-                    entryId.EndsWith("." + h.Id, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-                if (!string.IsNullOrEmpty(displayName) &&
-                    string.Equals(h.DisplayName.Trim(), displayName.Trim(), StringComparison.OrdinalIgnoreCase))
+                if (IsDuplicateGroupEntry(h.Id, h.DisplayName, h.Section, entryId, displayName, section, group.ModId))
                 {
                     return true;
                 }
@@ -1502,18 +1558,11 @@ namespace ProbablyUnifiedHotkeys
             return false;
         }
 
-        private static bool ContainsGeneral(ModOptionGroup group, string entryId, string displayName)
+        private static bool ContainsGeneral(ModOptionGroup group, string entryId, string displayName, string section = "")
         {
             foreach (var g in group.GeneralSettings)
             {
-                if (string.Equals(g.Id, entryId, StringComparison.OrdinalIgnoreCase) ||
-                    g.Id.EndsWith("." + entryId, StringComparison.OrdinalIgnoreCase) ||
-                    entryId.EndsWith("." + g.Id, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-                if (!string.IsNullOrEmpty(displayName) &&
-                    string.Equals(g.DisplayName.Trim(), displayName.Trim(), StringComparison.OrdinalIgnoreCase))
+                if (IsDuplicateGroupEntry(g.Id, g.DisplayName, g.Section, entryId, displayName, section, group.ModId))
                 {
                     return true;
                 }
@@ -1763,22 +1812,31 @@ namespace ProbablyUnifiedHotkeys
                     string tok = parts[i].Trim();
                     if (tok.Length == 0) return false;
 
-                    if (string.Equals(tok, "Ctrl", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(tok, "Control", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(tok, "LCtrl", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(tok, "RCtrl", StringComparison.OrdinalIgnoreCase))
+                    if (i < parts.Length - 1 &&
+                        (string.Equals(tok, "Ctrl", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(tok, "Control", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(tok, "LCtrl", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(tok, "RCtrl", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(tok, "LeftControl", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(tok, "RightControl", StringComparison.OrdinalIgnoreCase)))
                     {
                         mods |= KeyModifierMask.Ctrl;
                     }
-                    else if (string.Equals(tok, "Shift", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(tok, "LShift", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(tok, "RShift", StringComparison.OrdinalIgnoreCase))
+                    else if (i < parts.Length - 1 &&
+                             (string.Equals(tok, "Shift", StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(tok, "LShift", StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(tok, "RShift", StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(tok, "LeftShift", StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(tok, "RightShift", StringComparison.OrdinalIgnoreCase)))
                     {
                         mods |= KeyModifierMask.Shift;
                     }
-                    else if (string.Equals(tok, "Alt", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(tok, "LAlt", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(tok, "RAlt", StringComparison.OrdinalIgnoreCase))
+                    else if (i < parts.Length - 1 &&
+                             (string.Equals(tok, "Alt", StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(tok, "LAlt", StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(tok, "RAlt", StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(tok, "LeftAlt", StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(tok, "RightAlt", StringComparison.OrdinalIgnoreCase)))
                     {
                         mods |= KeyModifierMask.Alt;
                     }
@@ -1856,16 +1914,65 @@ namespace ProbablyUnifiedHotkeys
                 return false;
             }
 
-            if (entry.ValueType == typeof(string) && entry.Choices != null && entry.Choices.Length > 0)
+            string[]? entryChoices = SafeGetChoices(entry, null);
+            if (entry.ValueType == typeof(string) && entryChoices != null && entryChoices.Length > 0)
             {
-                if (entry.Choices.Length > 5)
+                foreach (var c in entryChoices)
                 {
-                    int validKeyCodes = 0;
-                    foreach (var c in entry.Choices)
+                    if (!string.IsNullOrWhiteSpace(c) &&
+                        double.TryParse(c.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out _))
                     {
-                        if (Enum.TryParse<KeyCode>(c, true, out _)) validKeyCodes++;
+                        return false;
                     }
-                    if (validKeyCodes >= entry.Choices.Length / 2) return true;
+                }
+
+                if (entryChoices.Length > 5)
+                {
+                    int validKeyEntries = 0;
+                    bool hasComboOrUnambiguousKey = false;
+                    foreach (var c in entryChoices)
+                    {
+                        if (string.IsNullOrWhiteSpace(c) || c.Trim() == "0")
+                        {
+                            continue;
+                        }
+                        if (TryParseComboString(c, out var cMods, out var cKey) && cKey != KeyCode.None)
+                        {
+                            validKeyEntries++;
+                            if (cMods != KeyModifierMask.None || IsUnambiguousKeyCodeStringTarget(cKey))
+                            {
+                                hasComboOrUnambiguousKey = true;
+                            }
+                        }
+                    }
+                    if (validKeyEntries >= entryChoices.Length / 2 &&
+                        (HasHotkeyIdentifier(key, label) || hasComboOrUnambiguousKey))
+                    {
+                        return true;
+                    }
+                }
+                else if (HasHotkeyIdentifier(key, label))
+                {
+                    bool allValid = true;
+                    bool hasComboOrKey = false;
+                    foreach (var c in entryChoices)
+                    {
+                        if (string.IsNullOrWhiteSpace(c) || c.Trim() == "0")
+                        {
+                            allValid = false;
+                            break;
+                        }
+                        if (!TryParseComboString(c, out var cMods, out var cKey))
+                        {
+                            allValid = false;
+                            break;
+                        }
+                        if (cMods != KeyModifierMask.None || IsUnambiguousKeyCodeStringTarget(cKey))
+                        {
+                            hasComboOrKey = true;
+                        }
+                    }
+                    if (allValid && hasComboOrKey) return true;
                 }
                 return false;
             }
@@ -2568,7 +2675,7 @@ namespace ProbablyUnifiedHotkeys
 
                                 if (entry.kind == GameOptionRegistry.Kind.KeyBind)
                                 {
-                                    if (ContainsHotkey(group, entry.id, label)) continue;
+                                    if (ContainsHotkey(group, entry.id, label, rawSecId)) continue;
                                     var rawGetKey = entry.getKey ?? (() => KeyCode.None);
                                     var rawSetKey = entry.setKey;
                                     string hkId = entry.id;
@@ -2629,7 +2736,7 @@ namespace ProbablyUnifiedHotkeys
                                          entry.kind == GameOptionRegistry.Kind.Slider ||
                                          entry.kind == GameOptionRegistry.Kind.Dropdown)
                                 {
-                                    if (ContainsGeneral(group, entry.id, label)) continue;
+                                    if (ContainsGeneral(group, entry.id, label, rawSecId)) continue;
                                     var gen = new ModGeneralEntry
                                     {
                                         Id = entry.id,
