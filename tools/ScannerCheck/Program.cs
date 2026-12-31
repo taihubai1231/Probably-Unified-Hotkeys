@@ -115,9 +115,23 @@ internal static class Program
         var scannerType = asm.GetType("ModScanner", throwOnError: true)!;
         var scanMethod = scannerType.GetMethod("Scan", BindingFlags.Public | BindingFlags.Static)!;
 
-        string[] allowedRefs = System.IO.Directory.GetFiles(managed, "*.dll")
+        var modLoaderType = asm.GetType("ModLoader", throwOnError: false);
+        var gameAssembliesField = modLoaderType?.GetField("gameAssemblyNames", BindingFlags.NonPublic | BindingFlags.Static);
+        var managedNames = System.IO.Directory.GetFiles(managed, "*.dll", SearchOption.AllDirectories)
             .Select(f => Path.GetFileNameWithoutExtension(f)!)
             .ToArray();
+
+        string[] allowedRefs;
+        if (gameAssembliesField != null)
+        {
+            var gameSet = new HashSet<string>(managedNames, StringComparer.OrdinalIgnoreCase);
+            gameAssembliesField.SetValue(null, gameSet);
+            allowedRefs = new[] { Path.GetFileNameWithoutExtension(dllPath)! };
+        }
+        else
+        {
+            allowedRefs = managedNames;
+        }
 
         object? result = scanMethod.Invoke(null, new object[]
         {

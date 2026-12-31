@@ -31,21 +31,28 @@ namespace ProbablyUnifiedHotkeys.Tests
             var helperType = asm.GetType("ProbablyUnifiedHotkeys.ModUIManagerPerfHelper");
             Assert.NotNull(helperType);
 
-            // 1. 确认 LockDetailButtonSizes 核心方法存在
+            // 1. 确认 LockDetailButtonSizes 与 OnShowMod 核心方法存在
             var lockMethod = helperType.GetMethod("LockDetailButtonSizes", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
             Assert.NotNull(lockMethod);
+            var onShowModMethod = helperType.GetMethod("OnShowMod", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+            Assert.NotNull(onShowModMethod);
+            var refreshCoverMethod = helperType.GetMethod("RefreshOwnModCoverImmediate", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+            Assert.NotNull(refreshCoverMethod);
 
-            // 2. 确认 ApplyPreview 补丁存在且正确拦截本模组去封面
-            var applyPreviewPatchType = asm.GetType("ProbablyUnifiedHotkeys.Patch_ModUIManager_ApplyPreview");
-            Assert.NotNull(applyPreviewPatchType);
-            var applyPreviewPrefix = applyPreviewPatchType.GetMethod("Prefix", BindingFlags.Static | BindingFlags.Public);
-            Assert.NotNull(applyPreviewPrefix);
-
-            // 3. 确认 ShowMod 补丁存在
+            // 2. 确认合规的 ShowMod Postfix 与 MainMenuUIController.OpenModPanel 补丁存在，且无禁用 ModUIManager 补丁
             var showModPatchType = asm.GetType("ProbablyUnifiedHotkeys.Patch_ModUIManager_ShowMod");
             Assert.NotNull(showModPatchType);
+            Assert.NotNull(showModPatchType!.GetMethod("Postfix", BindingFlags.Static | BindingFlags.Public));
 
-            // 4. 确认本模组 ID 配置正确
+            var openModPanelPatchType = asm.GetType("ProbablyUnifiedHotkeys.Patch_MainMenuUIController_OpenModPanel");
+            Assert.NotNull(openModPanelPatchType);
+
+            Assert.Null(asm.GetType("ProbablyUnifiedHotkeys.Patch_ModUIManager_Awake"));
+            Assert.Null(asm.GetType("ProbablyUnifiedHotkeys.Patch_ModUIManager_ApplyPreview"));
+            Assert.Null(asm.GetType("ProbablyUnifiedHotkeys.Patch_ModUIManager_GetPreview"));
+            Assert.Null(asm.GetType("ProbablyUnifiedHotkeys.Patch_ModUIManager_PopulateLayoutList"));
+
+            // 3. 确认本模组 ID 配置正确
             Assert.Equal("probably_unified_hotkeys", ModFeatureConfig.ModId);
         }
 
@@ -554,26 +561,23 @@ namespace ProbablyUnifiedHotkeys.Tests
         // =====================================================================
 
         [Fact]
-        public void Feedback07_ModDetail_FastPreview_AndAntiGhostingVerification()
+        public void Feedback07_ModDetail_CompliantPatches_AndFastExitVerification()
         {
             var asm = typeof(ModFeatureConfig).Assembly;
 
-            // 1. 验证 Patch_ModUIManager_GetPreview 存在且包含 Prefix 截断
-            var getPreviewPatch = asm.GetType("ProbablyUnifiedHotkeys.Patch_ModUIManager_GetPreview");
-            Assert.NotNull(getPreviewPatch);
-            var getPreviewPrefix = getPreviewPatch.GetMethod("Prefix", BindingFlags.Static | BindingFlags.Public);
-            Assert.NotNull(getPreviewPrefix);
+            // 1. 验证合规的 ShowMod Postfix 与 MainMenuUIController.OpenModPanel 作用域补丁存在
+            var showModPatch = asm.GetType("ProbablyUnifiedHotkeys.Patch_ModUIManager_ShowMod");
+            Assert.NotNull(showModPatch);
+            Assert.NotNull(showModPatch!.GetMethod("Postfix", BindingFlags.Static | BindingFlags.Public));
 
-            // 2. 验证 ModUIManagerPerfHelper.PersistentPreviewCache 与 TryGetFastPreview
-            var helperType = asm.GetType("ProbablyUnifiedHotkeys.ModUIManagerPerfHelper");
-            Assert.NotNull(helperType);
-            var tryGetFastPreview = helperType.GetMethod("TryGetFastPreview", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
-            Assert.NotNull(tryGetFastPreview);
+            var openModPanelPatch = asm.GetType("ProbablyUnifiedHotkeys.Patch_MainMenuUIController_OpenModPanel");
+            Assert.NotNull(openModPanelPatch);
+            Assert.NotNull(openModPanelPatch!.GetMethod("Prefix", BindingFlags.Static | BindingFlags.Public));
 
-            // 3. 验证 Patch_EscapeUIManager_OnMainMenu 存在且包含 Prefix 快速退出
+            // 2. 验证 Patch_EscapeUIManager_OnMainMenu 存在且包含 Prefix 快速退出
             var escapePatch = asm.GetType("ProbablyUnifiedHotkeys.Patch_EscapeUIManager_OnMainMenu");
             Assert.NotNull(escapePatch);
-            var escapePrefix = escapePatch.GetMethod("Prefix", BindingFlags.Static | BindingFlags.Public);
+            var escapePrefix = escapePatch!.GetMethod("Prefix", BindingFlags.Static | BindingFlags.Public);
             Assert.NotNull(escapePrefix);
         }
 

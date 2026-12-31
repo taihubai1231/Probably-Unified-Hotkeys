@@ -249,3 +249,14 @@ flowchart TD
 2. **主线程大图同步解码掉帧与 `StartCoroutine` 零权限门禁**：
    - **痛点根因**：多张 2MB 以上 `preview.png` 同帧同步解码会引发帧率波动；跨对象调用 `_manager.StartCoroutine` 会命中 `ModScanner` 的 `threads` 权限告警。
    - **闭环解法**：改用 `Stopwatch` 帧时间预算（`2.0ms / 1.0ms`），面板打开时降速继续运行不销毁；由常驻宿主 `ModUIPrewarmRunner` 自身 `this.StartCoroutine` 驱动下载协程，保持 `0 Capabilities / Refused=False`。
+
+---
+
+## 十一、 v1.5.3 `ModScanner v6` 安全门禁与无头测试边界闭环
+
+1. **`ModScanner v6` `loader-target` 误触发风险**：
+   - **痛点根因**：新版 `ModScanner` 将 `ModUIManager` 等 20 个类列为保护目标，仅放行直接继承 `System.Object` 且无重定向方法的 `ModUIManager.ShowMod` 补丁，同时拦截任何非公开成员调用与 `AccessTools` 反射。
+   - **闭环解法**：仅保留 `[HarmonyPatch(typeof(ModUIManager), "ShowMod")]` 单 `Postfix` 补丁，其余交互全部通过公开 `ModUIManager.content` Transform 树定位命名节点及 `MainMenuUIController.OpenModPanel` 入口实现；并在 `ScannerCheck` 中同步初始化 `ModLoader.gameAssemblyNames`，防止离线扫描误将 `Assembly-CSharp` 识别为第三方模组引用而拒绝合法白名单补丁。
+2. **.NET 8 无头单测调用 `GameObject.SetActive` / `UnityEngine.Object` 触发 `SecurityException` (ECall)**：
+   - **痛点根因**：在 `.NET 8` 单元测试进程中进入直接包含 `GameObject.activeSelf`、`SetActive` 等 Unity `InternalCall` 的方法时，JIT 会直接抛出 `ECall methods must be packaged into a system module`。
+   - **闭环解法**：在 `ModUIManagerPerfHelper.OnShowMod` 与 `LockDetailButtonSizes` 入口先使用 `ReferenceEquals(manager, null)` 提前返回，并将所有 Unity `GameObject` / `Transform` / `Image` 操作下沉至 `[MethodImpl(MethodImplOptions.NoInlining)]` 私有 `*Unity` 方法，`RefreshOwnModCoverImmediate` 外层捕获 `SecurityException` 后安全静默返回。

@@ -181,3 +181,15 @@
   2. **帧时间预算限流**：`ModUIPrewarmRunner` 改用 `Stopwatch` 帧预算制（面板关闭 `<= 2.0ms`，打开降速至 `<= 1.0ms` 继续运行不销毁），云端下载并发上限为 `2`，由宿主自身 `this.StartCoroutine` 驱动以符合 `ModScanner` 零权限要求；
   3. **负缓存与防串图隔离**：引入 `_knownNoLocalPreviewIds` 消除重复磁盘探测；写入 `PersistentPreviewCache` 前校验 `selectedModID == id`；关闭 `enable_mods_preview_cache` 时立即清空持久缓存与负缓存，还原原版行为。
 - **决策理由**：在严格保持 `0 Capabilities / Refused=False` 的前提下，兼顾本地封面与云端封面的加载速度、主线程帧率稳定性及开关可逆性。
+
+---
+
+## ADR-015: v1.5.3 游戏 `1.0.2.2` / `ModScanner v6` `loader-target` 合规重构
+- **决策状态**：已拍板并落地
+- **决策背景**：游戏 `2026/12/23` 更新（`ModGameVersion.Current = "1.0.2.2"`、`ModScanner.VERSION = 6`）将 `ModUIManager` 列入 `GuardTypeNames`，禁止任何除 `ModUIManager.ShowMod` 外的 `[HarmonyPatch]`、一切 `AccessTools`/反射及非公开成员调用，致使旧版 `v1.5.2` 触发 26 条 `loader-target` 硬拦截并被拒绝加载。
+- **决策内容**：
+  1. 移除全部触及 `ModUIManager` / `ModUIManager+Row` 私有成员与非白名单方法的补丁及 `ModUIPrewarmRunner`，并隐藏设置 UI 中无法再运行的 `enable_mods_row_pool` 与 `enable_mods_preview_cache`；
+  2. 保留官方白名单放行的 `Patch_ModUIManager_ShowMod`（仅 `Postfix`），通过公开字段 `ModUIManager.Instance` / `ModUIManager.content` 查找命名子节点实现「隐藏本模组封面图」与详情页按钮 `42f` 锁高；
+  3. 将 `ConflictScanner` 去重作用域补丁迁移至 `MainMenuUIController.OpenModPanel`；
+  4. `tools/ScannerCheck/Program.cs` 在扫描前初始化 `ModLoader.gameAssemblyNames`，与游戏内 `ModLoader.Awake()` 语义对齐；`manifest.xml` 与 `manifest.zero.xml` 补充 `<Version>1.0</Version>`。
+- **决策理由**：严格遵守 `ModScanner v6` 零权限与 `loader-target` 红线，恢复模组正常启用与核心交互功能，同时保留可用的隐藏封面与冲突扫描去重能力。

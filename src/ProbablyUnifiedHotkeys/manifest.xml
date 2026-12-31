@@ -3,7 +3,7 @@
   <ID>probably_unified_hotkeys</ID>
   <Name>可能是按键统一优化 / Probably Unified Hotkeys</Name>
   <Author>太湖白1231</Author>
-  <ModVersion>1.5.2</ModVersion>
+  <ModVersion>1.5.3</ModVersion>
   <Description>将《深空当铺》原版与工坊模组的快捷键、常规设置合并至官方 ESC「选项」页，支持多种界面形态切换与自由设置。
 【操作说明】
 • 按 ESC 打开「选项」，在独立界面模式下可点击原版选项页左下角入口打开模组设置；点击目标按键直接录入，支持组合键、鼠标右键与侧键，按 Esc 设为「无」，单击鼠标左键取消。
@@ -14,7 +14,7 @@
 • 支持 Shift / Ctrl / Alt 组合键、鼠标右键与侧键绑定及空键解绑，提供冲突按键独立开关与同名单键防误触隔离。
 • 开放 7 组功能设置分区，支持单独调整工具栏控件显隐、打字停顿响应延时、界面语言及各项加速。
 • 支持简繁中文、英文、多音字及拼音检索，提供冲突按键集中筛选。
-• 优化选项页面打开速度，改造件页面优先读取本地模组封面并补充云端封面缓存，加快返回主菜单与退出游戏。
+• 优化选项页面打开速度，加快返回主菜单与退出游戏。
 
 ---
 
@@ -28,8 +28,9 @@ Merges vanilla and workshop mod hotkeys and settings into the official ESC "Opti
 • Supports Shift / Ctrl / Alt combos, mouse right click and side buttons, unbinding to "None", and conflict toggles.
 • 7 feature setting groups for toolbar buttons, search response delay, UI language, and speedup options.
 • Fast search supporting Chinese, polyphone pinyin, and English, with conflict key filtering.
-• Faster Options menu opening, local mod preview caching, and quicker main menu return and game quit.</Description>
+• Faster Options menu opening and quicker main menu return and game quit.</Description>
   <GameVersions>
+    <Version>1.0</Version>
     <Version>0.46</Version>
     <Version>0.46D</Version>
   </GameVersions>

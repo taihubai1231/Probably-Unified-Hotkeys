@@ -107,8 +107,6 @@ namespace ProbablyUnifiedHotkeys
         private static ConfigEntry<bool>? _entryAllowConflictingKeys;
 
         private static ConfigEntry<bool>? _entryHideOwnCoverInModsPanel;
-        private static ConfigEntry<bool>? _entryEnableModsRowPool;
-        private static ConfigEntry<bool>? _entryEnableModsPreviewCache;
         private static ConfigEntry<bool>? _entryEnableConflictScannerCache;
 
         private static ConfigEntry<bool>? _entryEnableIdleWarmup;
@@ -138,8 +136,9 @@ namespace ProbablyUnifiedHotkeys
         /// </summary>
         public static event Action? HideOwnCoverToggled;
 
+#pragma warning disable CS0067
         /// <summary>
-        /// 改造件封面缓存开关变动事件。
+        /// 改造件封面缓存开关变动事件（兼容保留）。
         /// </summary>
         public static event Action<bool>? ModsPreviewCacheToggled;
 
@@ -148,7 +147,6 @@ namespace ProbablyUnifiedHotkeys
         /// </summary>
         public static event Action? PerformancePatchesToggled;
 
-#pragma warning disable CS0067
         /// <summary>
         /// 静态探测开关切换事件（兼容保留）。
         /// </summary>
@@ -399,8 +397,8 @@ namespace ProbablyUnifiedHotkeys
         // =========================================================================
 
         public static bool HideOwnCoverInModsPanel => _entryHideOwnCoverInModsPanel?.Value ?? true;
-        public static bool EnableModsRowPool => _entryEnableModsRowPool?.Value ?? true;
-        public static bool EnableModsPreviewCache => OverrideEnableModsPreviewCacheForTests ?? (_entryEnableModsPreviewCache?.Value ?? true);
+        public static bool EnableModsRowPool => false;
+        public static bool EnableModsPreviewCache => OverrideEnableModsPreviewCacheForTests ?? false;
         public static bool EnableConflictScannerCache => _entryEnableConflictScannerCache?.Value ?? true;
 
         public static bool IsConflictScannerModEnabled()
@@ -457,7 +455,7 @@ namespace ProbablyUnifiedHotkeys
         // =========================================================================
 
         public static bool EnableDllProbe => false;
-        public static bool EnablePerformancePatches => EnableModsRowPool && EnableModsPreviewCache && EnableIdleWarmup;
+        public static bool EnablePerformancePatches => EnableIdleWarmup;
         public static bool EnablePinyinSearch => true;
         public static bool EnableKeySuppression => true;
 
@@ -749,38 +747,6 @@ namespace ProbablyUnifiedHotkeys
                 onChanged: _ =>
                 {
                     HideOwnCoverToggled?.Invoke();
-                    FeatureConfigChanged?.Invoke();
-                }
-            );
-
-            _entryEnableModsRowPool = RegisterBoolEntry(
-                config,
-                KeyEnableModsRowPool,
-                defaultValue: true,
-                SectionModsPage,
-                () => BilingualText.Get("加快改造件列表加载", "Fast Mods List Loading"),
-                () => BilingualText.Get(
-                    "通过复用行列表对象与差分筛选，减少打开和搜索改造件面板时的卡顿。",
-                    "Reuses mod list row objects and uses diff filtering to reduce stutter in the Mods panel."),
-                onChanged: _ =>
-                {
-                    PerformancePatchesToggled?.Invoke();
-                    FeatureConfigChanged?.Invoke();
-                }
-            );
-
-            _entryEnableModsPreviewCache = RegisterBoolEntry(
-                config,
-                KeyEnableModsPreviewCache,
-                defaultValue: true,
-                SectionModsPage,
-                () => BilingualText.Get("优先加载本地模组封面图", "Fast Local Mod Preview Loading"),
-                () => BilingualText.Get(
-                    "跨界面缓存模组封面并优先读取本地图片，减少封面加载等待。",
-                    "Caches mod covers and prefers local images to speed up preview loading."),
-                onChanged: entry =>
-                {
-                    ModsPreviewCacheToggled?.Invoke(entry.Value);
                     FeatureConfigChanged?.Invoke();
                 }
             );

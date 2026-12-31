@@ -305,3 +305,16 @@
   - `Patch_ModUIManager_ApplyPreview`：校验 `selectedModID == id` 后同步封面缓存，严格隔离 `HideOwnCoverInModsPanel` 仅作用于本模组。
 - **`src/ProbablyUnifiedHotkeys/Config/ModFeatureConfig.cs` & `ModEntry.cs`**：
   - 新增 `ModsPreviewCacheToggled` 事件，关闭 `enable_mods_preview_cache` 时立即清空 `PersistentPreviewCache` 与 `_knownNoLocalPreviewIds` 并还原原版行为。
+
+---
+
+## 11. v1.5.3 `ModScanner v6` 合规改造件补丁与版本增量映射
+
+- **`src/ProbablyUnifiedHotkeys/Patches/Performance/PerformancePatches.cs`**：
+  - `ModUIManagerPerfHelper`：全面移除对 `ModUIManager` / `ModUIManager+Row` 的私有反射与行池/预览缓存逻辑，改为通过公开 `ModUIManager.Instance`、`ModUIManager.content` 子节点查找及 `_lastShownModId` 状态维护「隐藏本模组封面图」与详情按钮 `42f` 锁高，并对 Unity `ECall` 访问做 `[MethodImpl(MethodImplOptions.NoInlining)]` 无头测试隔离；
+  - `Patch_ModUIManager_ShowMod`：严格遵照 `PatchableGuardMethods` 白名单契约，仅保留单属性与 `Postfix`；
+  - `Patch_MainMenuUIController_OpenModPanel`：替代原 `ModUIManager.OpenPanel` 补丁，承接 `ConflictScanner` 去重作用域。
+- **`tools/ScannerCheck/Program.cs`**：
+  - 扫描前主动注入游戏 `Managed\*.dll` 至 `ModLoader.gameAssemblyNames` 并仅以模组自身程序集作为 `allowedReferences`，准确复现游戏内 `IsGameGuardType` 判定。
+- **`src/ProbablyUnifiedHotkeys/Config/ModFeatureConfig.cs` & `manifest.xml` / `tools/manifest.zero.xml`**：
+  - 停止向 UI 注册已失效的 `enable_mods_row_pool` / `enable_mods_preview_cache`（保留向后兼容只读属性）；版本升级至 `1.5.3`，`<GameVersions>` 补充 `1.0`。
